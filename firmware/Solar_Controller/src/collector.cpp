@@ -7,9 +7,9 @@
 #include <time.h>
 
 // ---------------------------
-// Config (Patrick)
+// Configuratie
 // ---------------------------
-// Endpoint van jouw Cloudflare Worker:
+// Endpoint van de Cloudflare Worker:
 static const char* COLLECTOR_URL = "https://flat-firefly-9d53.p-blijie.workers.dev/ping";
 
 // Shared secret header (later maken we dit instelbaar / secret store):
@@ -22,8 +22,8 @@ static bool g_collectorInit = false;
 static bool g_sentThisBoot  = false;
 static uint32_t g_bootMs    = 0;
 
-// Stap 2A (Patrick): 1x per 24 uur ping + persistent last_sent.
-// Voor testen wil Patrick óók bij reboot een ping (voorlopig).
+// Stap 2A: 1x per 24 uur ping + persistent last_sent.
+// Voor testdoeleinden wordt ook bij herstart een ping verzonden (voorlopig).
 // Later kunnen we de boot-ping uitschakelen door COLLECTOR_SEND_ON_BOOT=false.
 static const bool COLLECTOR_SEND_ON_BOOT = true;
 

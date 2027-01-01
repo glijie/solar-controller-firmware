@@ -208,6 +208,13 @@ static bool calcSunriseSunsetMinutes(int year, int month, int day, float lat, fl
   return true;
 }
 
+bool pricePlanningDaylight(time_t day, int& sunrise, int& sunset) {
+  struct tm local;
+  localtime_r(&day, &local);
+  return calcSunriseSunsetMinutes(local.tm_year + 1900, local.tm_mon + 1, local.tm_mday,
+                                   sunLat, sunLon, tzOffsetMinutesAmsterdam(local), sunrise, sunset);
+}
+
 static int minutesSinceMidnightLocal(time_t now){
   struct tm tmNow; localtime_r(&now, &tmNow);
   return tmNow.tm_hour*60 + tmNow.tm_min;
@@ -229,6 +236,12 @@ void recomputeCheapestDaylightWindowIfNeeded(){
   time_t now = time(nullptr);
   String today = isoDateLocal(now);
   if (sunWinDate == today && sunCheapestStartMin >= 0 && sunCheapestEndMin >= 0) return;
+  if (npDateToday != today) {
+    sunCheapestStartMin = -1;
+    sunCheapestEndMin = -1;
+    sunWinDate = "";
+    return;
+  }
 
   struct tm tmNow; localtime_r(&now, &tmNow);
   int tzMin = tzOffsetMinutesAmsterdam(tmNow);
@@ -238,8 +251,8 @@ void recomputeCheapestDaylightWindowIfNeeded(){
     sunWinDate = today;
     sunDaylightStartMin = -1;
     sunDaylightEndMin   = -1;
-    sunCheapestStartMin = sunWinStartMin;
-    sunCheapestEndMin   = sunWinEndMin;
+    sunCheapestStartMin = -1;
+    sunCheapestEndMin   = -1;
     return;
   }
 
@@ -251,8 +264,8 @@ void recomputeCheapestDaylightWindowIfNeeded(){
     sunWinDate = today;
     sunDaylightStartMin = sunriseMin;
     sunDaylightEndMin   = sunsetMin;
-    sunCheapestStartMin = sunWinStartMin;
-    sunCheapestEndMin   = sunWinEndMin;
+    sunCheapestStartMin = -1;
+    sunCheapestEndMin   = -1;
     return;
   }
 
@@ -269,7 +282,14 @@ void recomputeCheapestDaylightWindowIfNeeded(){
 
   int nBlocks = sunCheapNBlocks;
   if (nBlocks < 1) nBlocks = 1;
-  if (nBlocks > npTodayN) nBlocks = npTodayN;
+  const int availableBlocks = endIdxExcl - startIdx;
+  if (availableBlocks <= 0) {
+    sunCheapestStartMin = -1;
+    sunCheapestEndMin = -1;
+    sunWinDate = today;
+    return;
+  }
+  if (nBlocks > availableBlocks) nBlocks = availableBlocks;
 
   double bestSum = 1e18;
   int bestIdx = -1;
@@ -289,8 +309,8 @@ void recomputeCheapestDaylightWindowIfNeeded(){
   }
 
   if (bestIdx < 0) {
-    sunCheapestStartMin = sunWinStartMin;
-    sunCheapestEndMin   = sunWinEndMin;
+    sunCheapestStartMin = -1;
+    sunCheapestEndMin   = -1;
   } else {
     sunCheapestStartMin = bestIdx * intervalMin;
     sunCheapestEndMin   = (bestIdx + nBlocks) * intervalMin;
@@ -309,6 +329,18 @@ bool normalAllowedByScheduleNow(){
 
   if (sunSchedMode == 1){
     return isInWindowMinutes(nowMin, sunWinStartMin, sunWinEndMin);
+  }
+
+  if (sunSchedMode == 4) {
+    struct tm tmNow; localtime_r(&now, &tmNow);
+    int sunriseMin = -1, sunsetMin = -1;
+    if (!calcSunriseSunsetMinutes(tmNow.tm_year + 1900, tmNow.tm_mon + 1, tmNow.tm_mday,
+                                 sunLat, sunLon, tzOffsetMinutesAmsterdam(tmNow), sunriseMin, sunsetMin)) return false;
+    int start = sunriseMin - sunDaylightExtendMin;
+    int end = sunsetMin + sunDaylightExtendMin;
+    if (start < 0) start = 0;
+    if (end > 1440) end = 1440;
+    return nowMin >= start && nowMin < end;
   }
 
   if (sunSchedMode == 2){

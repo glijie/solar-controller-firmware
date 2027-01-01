@@ -1,1 +1,1 @@
-{"version":"v2026.11.22.04","notes":"Modern is nu de vaste weergave op alle pagina’s. De Homey Energy Dongle gebruikt een compactere lokale verbinding."}
+{"version":"v2027.01.01.04","notes":"Compacte NVS-opslag en migratie; bestaande plugins ongewijzigd. Geen GitHub-publicatie."}

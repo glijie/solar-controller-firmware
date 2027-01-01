@@ -402,7 +402,7 @@ void mqttPublishSunStrategyStates(bool forceNow) {
 
   static bool _sent=false;
   static uint8_t _mode=255;
-  static int _ws=-1, _we=-1, _n=-1, _marg=-1;
+  static int _ws=-1, _we=-1, _n=-1, _marg=-1, _ext=-1;
   static float _lat=NAN, _lon=NAN;
   static bool _lbl=false;
 
@@ -412,6 +412,7 @@ void mqttPublishSunStrategyStates(bool forceNow) {
               (_we == sunWinEndMin) &&
               (_n  == sunCheapNBlocks) &&
               (_marg == sunDaylightMarginMin) &&
+              (_ext == sunDaylightExtendMin) &&
               (fabs(_lat - sunLat) < 0.0001f) &&
               (fabs(_lon - sunLon) < 0.0001f) &&
               (_lbl == dashShowSunWindowLabel);
@@ -424,6 +425,7 @@ void mqttPublishSunStrategyStates(bool forceNow) {
   _we   = sunWinEndMin;
   _n    = sunCheapNBlocks;
   _marg = sunDaylightMarginMin;
+  _ext  = sunDaylightExtendMin;
   _lat  = sunLat;
   _lon  = sunLon;
   _lbl  = dashShowSunWindowLabel;
@@ -462,6 +464,11 @@ void mqttPublishSunStrategyStates(bool forceNow) {
     char buf[16];
     snprintf(buf, sizeof(buf), "%d", _marg);
     mqttClient.publish((mqttBase()+"/sun/daylight_margin_min/state").c_str(), buf, true);
+  }
+  {
+    char buf[16];
+    snprintf(buf, sizeof(buf), "%d", _ext);
+    mqttClient.publish((mqttBase()+"/sun/daylight_extend_min/state").c_str(), buf, true);
   }
   {
     char buf[24];
@@ -1039,12 +1046,13 @@ doc["price_boost_negative_n"]  = npBoostNegativeN;
   doc["normal_algorithm"]   = normalAlgLabel();
 
   // Energy Strategy (sun scheduling) - expose to MQTT status (read-only snapshot)
-  doc["sun_sched_mode"]        = sunSchedMode;  // 0=ALWAYS,1=MANUAL,2=CHEAPEST_DAYLIGHT,3=OFF
-  doc["sun_sched_label"]       = (sunSchedMode==0) ? "ALWAYS" : (sunSchedMode==1) ? "HANDMATIG" : (sunSchedMode==2) ? "CHEAPEST DAYLIGHT" : "UIT";
+  doc["sun_sched_mode"]        = sunSchedMode;  // 0=ALWAYS,1=MANUAL,2=CHEAPEST_DAYLIGHT,3=OFF,4=DAYLIGHT
+  doc["sun_sched_label"]       = (sunSchedMode==0) ? "ALWAYS" : (sunSchedMode==1) ? "HANDMATIG" : (sunSchedMode==2) ? "CHEAPEST DAYLIGHT" : (sunSchedMode==4) ? "DAYLIGHT" : "UIT";
   doc["sun_manual_start_min"]  = sunWinStartMin;
   doc["sun_manual_end_min"]    = sunWinEndMin;
   doc["sun_cheapest_blocks"]   = sunCheapNBlocks;
   doc["sun_daylight_margin_min"]= sunDaylightMarginMin;
+  doc["sun_daylight_extend_min"] = sunDaylightExtendMin;
   doc["sun_lat"]               = sunLat;
   doc["sun_lon"]               = sunLon;
   doc["dash_sun_label"]        = dashShowSunWindowLabel;

@@ -96,6 +96,7 @@ static void subscribeControlTopics(const String& base) {
   mqttClient.subscribe((base + "/sun/manual_end/set").c_str());
   mqttClient.subscribe((base + "/sun/cheapest_blocks/set").c_str());
   mqttClient.subscribe((base + "/sun/daylight_margin_min/set").c_str());
+  mqttClient.subscribe((base + "/sun/daylight_extend_min/set").c_str());
   mqttClient.subscribe((base + "/sun/lat/set").c_str());
   mqttClient.subscribe((base + "/sun/lon/set").c_str());
   mqttClient.subscribe((base + "/sun/dashboard_label/set").c_str());
@@ -191,6 +192,7 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
   if (MQTT::handleSunManualEnd(t, p, base)) return;
   if (MQTT::handleSunCheapestBlocks(t, p, base)) return;
   if (MQTT::handleSunDaylightMarginMin(t, p, base)) return;
+  if (MQTT::handleSunDaylightExtendMin(t, p, base)) return;
   if (MQTT::handleSunLat(t, p, base)) return;
   if (MQTT::handleSunLon(t, p, base)) return;
   if (MQTT::handleSunDashboardLabel(t, p, base)) return;
@@ -434,6 +436,7 @@ bool handleSunSchedMode(const String& t, const String& p, const String& base) {
   if (x == "1" || x == "HANDMATIG" || x == "MANUAL") mode = 1;
   else if (x == "2" || x == "CHEAPEST" || x == "CHEAPEST DAYLIGHT" || x.indexOf("SLIM") >= 0) mode = 2;
   else if (x == "3" || x == "UIT" || x == "OFF") mode = 3;
+  else if (x == "4" || x == "DAYLIGHT" || x == "DAGLICHT") mode = 4;
   applyJsonKeyInt("sun_s_mode", mode);
   mqttPublishSunStrategyStates(true);
   mqttPublishStatusJson(true);
@@ -505,6 +508,14 @@ bool handleSunCheapestBlocks(const String& t, const String& p, const String& bas
 bool handleSunDaylightMarginMin(const String& t, const String& p, const String& base) {
   if (t != base + "/sun/daylight_margin_min/set") return false;
   applyJsonKeyInt("sun_marg", p.toInt());
+  mqttPublishSunStrategyStates(true);
+  mqttPublishStatusJson(true);
+  return true;
+}
+
+bool handleSunDaylightExtendMin(const String& t, const String& p, const String& base) {
+  if (t != base + "/sun/daylight_extend_min/set") return false;
+  applyJsonKeyInt("sun_ext", p.toInt());
   mqttPublishSunStrategyStates(true);
   mqttPublishStatusJson(true);
   return true;

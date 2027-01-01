@@ -4,6 +4,7 @@
 #include <math.h>
 
 #include "app_globals.h"
+#include "CompactNvs.h"
 #include "RelayControl.h"
 #include "MultiController.h"
 #include "ControllerTemperatureGate.h"
@@ -79,6 +80,7 @@ extern int     sunWinStartMin;
 extern int     sunWinEndMin;
 extern int     sunCheapNBlocks;
 extern int     sunDaylightMarginMin;
+extern int     sunDaylightExtendMin;
 extern float   sunLat;
 extern float   sunLon;
 extern bool    dashShowSunWindowLabel;
@@ -289,7 +291,7 @@ void clampAll() {
     heatCheapBoundary2Min = kDefaultHeatCheapBoundary2Min;
   }
 
-  if (sunSchedMode > 3) sunSchedMode = 0;
+  if (sunSchedMode > 4) sunSchedMode = 0;
   if (sunWinStartMin < 0) sunWinStartMin = 0;
   if (sunWinStartMin > 24 * 60) sunWinStartMin = 24 * 60;
   if (sunWinEndMin < 0) sunWinEndMin = 0;
@@ -298,6 +300,8 @@ void clampAll() {
   if (sunCheapNBlocks > kNpMaxPoints) sunCheapNBlocks = kNpMaxPoints;
   if (sunDaylightMarginMin < 0) sunDaylightMarginMin = 0;
   if (sunDaylightMarginMin > 180) sunDaylightMarginMin = 180;
+  if (sunDaylightExtendMin < 0) sunDaylightExtendMin = 0;
+  if (sunDaylightExtendMin > 60) sunDaylightExtendMin = 60;
   if (!isfinite(sunLat) || sunLat < -90.0f || sunLat > 90.0f) sunLat = kDefaultSunLat;
   if (!isfinite(sunLon) || sunLon < -180.0f || sunLon > 180.0f) sunLon = kDefaultSunLon;
 
@@ -311,6 +315,7 @@ void clampAll() {
 }
 
 void loadConfig() {
+  compactNvsMigrate();
   prefs.begin(PREF_NAMESPACE, true);
 
   wifiSsid  = prefs.getString("wifi_ssid", "");
@@ -326,16 +331,16 @@ void loadConfig() {
   uint8_t m = prefs.getUChar("ctrl_mode", (uint8_t)0);
   controlMode = (ControlMode)((m == 1) ? 1 : 0);
 
-  maxBoilerPowerW       = prefs.getFloat("max_power",     kDefaultMaxBoilerPowerW);
-  targetExportW         = prefs.getFloat("target_export", kDefaultTargetExportW);
-  minStepPercent        = prefs.getFloat("min_step",      kDefaultMinStepPercent);
+  maxBoilerPowerW       = compactGetFloat(prefs, "max_power",     kDefaultMaxBoilerPowerW);
+  targetExportW         = compactGetFloat(prefs, "target_export", kDefaultTargetExportW);
+  minStepPercent        = compactGetFloat(prefs, "min_step",      kDefaultMinStepPercent);
   minUpdateIntervalMs   = prefs.getULong("min_interval",  kDefaultMinIntervalMs);
-  maxOutputPercentLimit = prefs.getFloat("max_out_pct",   kDefaultMaxOutputPercent);
+  maxOutputPercentLimit = compactGetFloat(prefs, "max_out_pct",   kDefaultMaxOutputPercent);
 
   normalAlg   = prefs.getUChar("n_alg", kDefaultNormalAlg);
-  stepFactor  = prefs.getFloat("n_sf",  kDefaultStepFactor);
-  deadbandW   = prefs.getFloat("n_dbw", kDefaultDeadbandW);
-  maxStepPctPerUpdatePerUpdate = prefs.getFloat("n_msp", kDefaultMaxStepPct);
+  stepFactor  = compactGetFloat(prefs, "n_sf",  kDefaultStepFactor);
+  deadbandW   = compactGetFloat(prefs, "n_dbw", kDefaultDeadbandW);
+  maxStepPctPerUpdatePerUpdate = compactGetFloat(prefs, "n_msp", kDefaultMaxStepPct);
 
   mqttEnabled   = prefs.getBool("mqtt_enabled", false);
   mqttHost      = prefs.getString("mqtt_host", "");
@@ -345,22 +350,22 @@ void loadConfig() {
   mqttBaseTopic = prefs.getString("mqtt_topic", DEVICE_ID);
 
   elecPriceSource     = prefs.getUChar("elec_src", kDefaultElecPriceSource);
-  elecFixedCtKwhAllIn = prefs.getFloat("elec_fix_ct", kDefaultElecFixedCtKwhAllIn);
+  elecFixedCtKwhAllIn = compactGetFloat(prefs, "elec_fix_ct", kDefaultElecFixedCtKwhAllIn);
 
   npEnabled = prefs.getBool("np_en", kDefaultNpEnabled);
   npArea    = prefs.getString("np_area", kDefaultNpArea);
   npResMin  = prefs.getInt("np_res", kDefaultNpResMin);
   npInclTaxEnabled = prefs.getBool("np_tax_en", kDefaultNpInclTaxEnabled);
-  npEnergyTaxCt    = prefs.getFloat("np_tax_eb", kDefaultNpEnergyTaxCt);
-  npInkoopCt       = prefs.getFloat("np_tax_in", kDefaultNpInkoopCt);
-  npBtwPct         = prefs.getFloat("np_tax_btw", kDefaultNpBtwPct);
+  npEnergyTaxCt    = compactGetFloat(prefs, "np_tax_eb", kDefaultNpEnergyTaxCt);
+  npInkoopCt       = compactGetFloat(prefs, "np_tax_in", kDefaultNpInkoopCt);
+  npBtwPct         = compactGetFloat(prefs, "np_tax_btw", kDefaultNpBtwPct);
 
   gasTotalEnabled = prefs.getBool("gas_tot_en", kDefaultGasTotalEnabled);
   gasPriceSource  = (uint8_t)prefs.getUChar("gas_src", kDefaultGasPriceSource);
-  gasFixedEurM3   = prefs.getFloat("gas_fix", kDefaultGasFixedEurM3);
-  gasEnergyTaxEur = prefs.getFloat("gas_tax_eb", kDefaultGasEnergyTaxEur);
-  gasInkoopEur    = prefs.getFloat("gas_tax_in", kDefaultGasInkoopEur);
-  gasBtwPct       = prefs.getFloat("gas_tax_btw", kDefaultGasBtwPct);
+  gasFixedEurM3   = compactGetFloat(prefs, "gas_fix", kDefaultGasFixedEurM3);
+  gasEnergyTaxEur = compactGetFloat(prefs, "gas_tax_eb", kDefaultGasEnergyTaxEur);
+  gasInkoopEur    = compactGetFloat(prefs, "gas_tax_in", kDefaultGasInkoopEur);
+  gasBtwPct       = compactGetFloat(prefs, "gas_tax_btw", kDefaultGasBtwPct);
 
   heatAutoEnabled           = prefs.getBool("heat_auto", kDefaultHeatAutoEnabled);
   heatExecElecWhenCheaper   = prefs.getBool("heat_exec_el", kDefaultHeatExecElecWhenCheaper);
@@ -370,10 +375,10 @@ void loadConfig() {
   heatCheapDayParts         = prefs.getUChar("heat_ch_dp", kDefaultHeatCheapDayParts);
   heatCheapBoundary1Min     = prefs.getInt ("heat_ch_t1", kDefaultHeatCheapBoundary1Min);
   heatCheapBoundary2Min     = prefs.getInt ("heat_ch_t2", kDefaultHeatCheapBoundary2Min);
-  gasKwhPerM3               = prefs.getFloat("heat_kwhm3", kDefaultGasKwhPerM3);
-  gasBoilerEff              = prefs.getFloat("heat_geff",  kDefaultGasBoilerEff);
-  elecBoilerEff             = prefs.getFloat("heat_eeff",  kDefaultElecBoilerEff);
-  heatElecMarginCt          = prefs.getFloat("heat_hyst",  kDefaultElecMarginCt);
+  gasKwhPerM3               = compactGetFloat(prefs, "heat_kwhm3", kDefaultGasKwhPerM3);
+  gasBoilerEff              = compactGetFloat(prefs, "heat_geff",  kDefaultGasBoilerEff);
+  elecBoilerEff             = compactGetFloat(prefs, "heat_eeff",  kDefaultElecBoilerEff);
+  heatElecMarginCt          = compactGetFloat(prefs, "heat_hyst",  kDefaultElecMarginCt);
   heatMinSwitchMin          = prefs.getInt  ("heat_minsw", kDefaultHeatMinSwitchMin);
 
   sunSchedMode         = prefs.getUChar("sun_s_mode", kDefaultSunSchedMode);
@@ -381,21 +386,22 @@ void loadConfig() {
   sunWinEndMin         = prefs.getInt("sun_w_e", kDefaultSunWinEndMin);
   sunCheapNBlocks      = prefs.getInt("sun_c_n", kDefaultSunCheapNBlocks);
   sunDaylightMarginMin = prefs.getInt("sun_marg", kDefaultSunDaylightMarginMin);
-  sunLat               = prefs.getFloat("sun_lat", kDefaultSunLat);
-  sunLon               = prefs.getFloat("sun_lon", kDefaultSunLon);
+  sunDaylightExtendMin = prefs.getInt("sun_ext", 0);
+  sunLat               = compactGetFloat(prefs, "sun_lat", kDefaultSunLat);
+  sunLon               = compactGetFloat(prefs, "sun_lon", kDefaultSunLon);
 
   dashShowSunWindowLabel = prefs.getBool("dash_sun_lbl", true);
 
   phaseGuardEnabled = prefs.getBool("pg_en", kDefaultPhaseGuardEnabled);
   phaseGuardPhase   = (uint8_t)prefs.getUChar("pg_ph", kDefaultPhaseGuardPhase);
-  phaseGuardMaxA    = prefs.getFloat("pg_maxa", kDefaultPhaseGuardMaxA);
-  phaseGuardMaxA_L1 = prefs.getFloat("pg_maxa_l1", phaseGuardMaxA);
-  phaseGuardMaxA_L2 = prefs.getFloat("pg_maxa_l2", phaseGuardMaxA);
-  phaseGuardMaxA_L3 = prefs.getFloat("pg_maxa_l3", phaseGuardMaxA);
+  phaseGuardMaxA    = compactGetFloat(prefs, "pg_maxa", kDefaultPhaseGuardMaxA);
+  phaseGuardMaxA_L1 = compactGetFloat(prefs, "pg_maxa_l1", phaseGuardMaxA);
+  phaseGuardMaxA_L2 = compactGetFloat(prefs, "pg_maxa_l2", phaseGuardMaxA);
+  phaseGuardMaxA_L3 = compactGetFloat(prefs, "pg_maxa_l3", phaseGuardMaxA);
 
   softStartEnabled     = prefs.getBool("ss_en", kDefaultSoftStartEnabled);
   softStartDurationSec = (uint16_t)prefs.getUInt("ss_dur", kDefaultSoftStartDurationSec);
-  softStartStartPct    = prefs.getFloat("ss_start", kDefaultSoftStartStartPct);
+  softStartStartPct    = compactGetFloat(prefs, "ss_start", kDefaultSoftStartStartPct);
 
   if (softStartDurationSec > 30) softStartDurationSec = 30;
   if (softStartStartPct < 0.0f) softStartStartPct = 0.0f;
@@ -409,7 +415,7 @@ void loadConfig() {
 
   npBoostEnabled     = prefs.getBool("np_boost_en", kDefaultNpBoostEnabled);
   npBoostPriceSource = (uint8_t)prefs.getUChar("np_boost_src", kDefaultNpBoostPriceSource);
-  npBoostThresholdCt = prefs.getFloat("np_boost_thr", kDefaultNpBoostThresholdCt);
+  npBoostThresholdCt = compactGetFloat(prefs, "np_boost_thr", kDefaultNpBoostThresholdCt);
   npBoostNBlocks     = prefs.getInt("np_boost_n", kDefaultNpBoostNBlocks);
 
   haDiscoveryEnabled = prefs.getBool("ha_disc", false);
@@ -423,11 +429,11 @@ void loadConfig() {
   legStartHour          = prefs.getInt("leg_hr",  kDefaultLegHour);
   legStartMinute        = prefs.getInt("leg_min", kDefaultLegMinute);
   legDurationMin        = prefs.getInt("leg_dur", kDefaultLegDurationMin);
-  legOutputLimitPercent = prefs.getFloat("leg_pct", kDefaultLegOutputLimitPct);
+  legOutputLimitPercent = compactGetFloat(prefs, "leg_pct", kDefaultLegOutputLimitPct);
 
   legUseTempSensor      = prefs.getBool("leg_ts", kDefaultLegUseTempSensor);
   legTempAddrStr        = prefs.getString("leg_taddr", "");
-  legTargetTempC        = prefs.getFloat("leg_tc", kDefaultLegTargetTempC);
+  legTargetTempC        = compactGetFloat(prefs, "leg_tc", kDefaultLegTargetTempC);
   legHoldMin            = prefs.getInt("leg_hold", kDefaultLegHoldMin);
   legRelayAutoEnabled   = prefs.getBool("leg_rel_auto", kDefaultLegRelayAuto);
   legRelayStartDelayMin = prefs.getInt("leg_rel_start", kDefaultLegRelayStartDelayMin);
@@ -452,6 +458,10 @@ void loadConfig() {
 }
 
 void saveConfig() {
+  if (!multiControllerCanSaveGeneralConfig()) {
+    Serial.println("Pluginopslag niet bevestigd; algemene configuratie niet overschreven.");
+    return;
+  }
   prefs.begin(PREF_NAMESPACE, false);
 
   prefs.putString("wifi_ssid", wifiSsid);
@@ -464,27 +474,27 @@ void saveConfig() {
 
   prefs.putUChar("ctrl_mode", (uint8_t)controlMode);
 
-  prefs.putFloat("max_power",     maxBoilerPowerW);
-  prefs.putFloat("target_export", targetExportW);
-  prefs.putFloat("min_step",      minStepPercent);
+  compactPutFloat(prefs, "max_power",     maxBoilerPowerW);
+  compactPutFloat(prefs, "target_export", targetExportW);
+  compactPutFloat(prefs, "min_step",      minStepPercent);
   prefs.putULong("min_interval",  minUpdateIntervalMs);
-  prefs.putFloat("max_out_pct",   maxOutputPercentLimit);
+  compactPutFloat(prefs, "max_out_pct",   maxOutputPercentLimit);
 
   prefs.putBool ("pg_en",      phaseGuardEnabled);
   prefs.putUChar("pg_ph",      phaseGuardPhase);
-  prefs.putFloat("pg_maxa",    getConfiguredPhaseGuardMaxA(phaseGuardPhase));
-  prefs.putFloat("pg_maxa_l1", phaseGuardMaxA_L1);
-  prefs.putFloat("pg_maxa_l2", phaseGuardMaxA_L2);
-  prefs.putFloat("pg_maxa_l3", phaseGuardMaxA_L3);
+  compactPutFloat(prefs, "pg_maxa",    getConfiguredPhaseGuardMaxA(phaseGuardPhase));
+  compactPutFloat(prefs, "pg_maxa_l1", phaseGuardMaxA_L1);
+  compactPutFloat(prefs, "pg_maxa_l2", phaseGuardMaxA_L2);
+  compactPutFloat(prefs, "pg_maxa_l3", phaseGuardMaxA_L3);
 
   prefs.putBool ("ss_en",    softStartEnabled);
   prefs.putUInt ("ss_dur",   (uint32_t)softStartDurationSec);
-  prefs.putFloat("ss_start", softStartStartPct);
+  compactPutFloat(prefs, "ss_start", softStartStartPct);
 
   prefs.putUChar("n_alg", normalAlg);
-  prefs.putFloat("n_sf",  stepFactor);
-  prefs.putFloat("n_dbw", deadbandW);
-  prefs.putFloat("n_msp", maxStepPctPerUpdatePerUpdate);
+  compactPutFloat(prefs, "n_sf",  stepFactor);
+  compactPutFloat(prefs, "n_dbw", deadbandW);
+  compactPutFloat(prefs, "n_msp", maxStepPctPerUpdatePerUpdate);
 
   prefs.putBool("mqtt_enabled", mqttEnabled);
   prefs.putString("mqtt_host",  mqttHost);
@@ -494,22 +504,22 @@ void saveConfig() {
   prefs.putString("mqtt_topic", mqttBaseTopic);
 
   prefs.putUChar("elec_src", elecPriceSource);
-  prefs.putFloat("elec_fix_ct", elecFixedCtKwhAllIn);
+  compactPutFloat(prefs, "elec_fix_ct", elecFixedCtKwhAllIn);
 
   prefs.putBool("np_en",  npEnabled);
   prefs.putString("np_area", npArea);
   prefs.putInt("np_res",  npResMin);
   prefs.putBool ("np_tax_en",  npInclTaxEnabled);
-  prefs.putFloat("np_tax_eb",  npEnergyTaxCt);
-  prefs.putFloat("np_tax_in",  npInkoopCt);
-  prefs.putFloat("np_tax_btw", npBtwPct);
+  compactPutFloat(prefs, "np_tax_eb",  npEnergyTaxCt);
+  compactPutFloat(prefs, "np_tax_in",  npInkoopCt);
+  compactPutFloat(prefs, "np_tax_btw", npBtwPct);
 
   prefs.putBool ("gas_tot_en", gasTotalEnabled);
   prefs.putUChar("gas_src",   (uint8_t)gasPriceSource);
-  prefs.putFloat("gas_fix",   gasFixedEurM3);
-  prefs.putFloat("gas_tax_eb", gasEnergyTaxEur);
-  prefs.putFloat("gas_tax_in", gasInkoopEur);
-  prefs.putFloat("gas_tax_btw", gasBtwPct);
+  compactPutFloat(prefs, "gas_fix",   gasFixedEurM3);
+  compactPutFloat(prefs, "gas_tax_eb", gasEnergyTaxEur);
+  compactPutFloat(prefs, "gas_tax_in", gasInkoopEur);
+  compactPutFloat(prefs, "gas_tax_btw", gasBtwPct);
 
   prefs.putBool ("heat_auto",   heatAutoEnabled);
   prefs.putBool ("heat_exec_el", heatExecElecWhenCheaper);
@@ -519,15 +529,15 @@ void saveConfig() {
   prefs.putUChar("heat_ch_dp",   heatCheapDayParts);
   prefs.putInt  ("heat_ch_t1",   heatCheapBoundary1Min);
   prefs.putInt  ("heat_ch_t2",   heatCheapBoundary2Min);
-  prefs.putFloat("heat_kwhm3",  gasKwhPerM3);
-  prefs.putFloat("heat_geff",   gasBoilerEff);
-  prefs.putFloat("heat_eeff",   elecBoilerEff);
-  prefs.putFloat("heat_hyst",   heatElecMarginCt);
+  compactPutFloat(prefs, "heat_kwhm3",  gasKwhPerM3);
+  compactPutFloat(prefs, "heat_geff",   gasBoilerEff);
+  compactPutFloat(prefs, "heat_eeff",   elecBoilerEff);
+  compactPutFloat(prefs, "heat_hyst",   heatElecMarginCt);
   prefs.putInt  ("heat_minsw",  heatMinSwitchMin);
 
   prefs.putBool ("np_boost_en",  npBoostEnabled);
   prefs.putUChar("np_boost_src", (uint8_t)npBoostPriceSource);
-  prefs.putFloat("np_boost_thr", npBoostThresholdCt);
+  compactPutFloat(prefs, "np_boost_thr", npBoostThresholdCt);
   prefs.putInt  ("np_boost_n",   npBoostNBlocks);
 
   prefs.putUChar("sun_s_mode", (uint8_t)sunSchedMode);
@@ -535,8 +545,9 @@ void saveConfig() {
   prefs.putInt  ("sun_w_e",    sunWinEndMin);
   prefs.putInt  ("sun_c_n",    sunCheapNBlocks);
   prefs.putInt  ("sun_marg",   sunDaylightMarginMin);
-  prefs.putFloat("sun_lat",    sunLat);
-  prefs.putFloat("sun_lon",    sunLon);
+  prefs.putInt  ("sun_ext",    sunDaylightExtendMin);
+  compactPutFloat(prefs, "sun_lat",    sunLat);
+  compactPutFloat(prefs, "sun_lon",    sunLon);
 
   prefs.putBool ("dash_sun_lbl", dashShowSunWindowLabel);
 
@@ -551,11 +562,11 @@ void saveConfig() {
   prefs.putInt ("leg_hr",   legStartHour);
   prefs.putInt ("leg_min",  legStartMinute);
   prefs.putInt ("leg_dur",  legDurationMin);
-  prefs.putFloat("leg_pct", legOutputLimitPercent);
+  compactPutFloat(prefs, "leg_pct", legOutputLimitPercent);
 
   prefs.putBool("leg_ts",   legUseTempSensor);
   prefs.putString("leg_taddr", legTempAddrStr);
-  prefs.putFloat("leg_tc",  legTargetTempC);
+  compactPutFloat(prefs, "leg_tc",  legTargetTempC);
   prefs.putInt ("leg_hold", legHoldMin);
   prefs.putBool("leg_rel_auto", legRelayAutoEnabled);
   prefs.putInt ("leg_rel_start", legRelayStartDelayMin);

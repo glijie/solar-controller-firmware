@@ -24,14 +24,12 @@ uint8_t mcGroupModelDiscoveredCount = 0;
 bool mcGroupModelClamped = false;
 String mcGroupModelReason = "Alleen lokale outputs in groepsmodel.";
 uint8_t mcPeerRoundRobinIndex = 1;
-uint32_t mcRuntimePwmFreqHz = 1000;
-uint8_t mcRuntimePwmResolutionBits = 8;
 
 bool mcConfigValid = true;
 bool mcRuntimeValid = true;
 bool mcFallbackActive = false;
 String mcFallbackReason = "Geen fallback actief";
-uint8_t mcRequestedLocalPwmCount = 1;
+uint8_t mcRequestedLocalPwmCount = 0;
 uint8_t mcEffectiveLocalPwmCount = 0;
 float mcRequestedGroupPercent = 0.0f;
 float mcAssignedGroupPercent = 0.0f;
@@ -60,20 +58,6 @@ float mcRemoteTargetsRequestedGroupPercent = 0.0f;
 float mcRemoteTargetsPerSlot[MC_MAX_SLOTS] = {0.0f, 0.0f, 0.0f};
 String mcRemoteTargetsOwnerIp = "";
 String mcRemoteTargetsReason = "Geen remote targets actief.";
-
-bool mcIsAllowedExtraPin(int pin) {
-  for (size_t i = 0; i < 3; i++) {
-    if (MC_EXTRA_PWM_PINS[i] == pin) return true;
-  }
-  return false;
-}
-
-int mcDefaultPinForSlot(uint8_t slotIndex) {
-  if (slotIndex == 0) return MC_PRIMARY_PWM_PIN;
-  uint8_t extraIndex = (slotIndex - 1);
-  if (extraIndex < 3) return MC_EXTRA_PWM_PINS[extraIndex];
-  return MC_EXTRA_PWM_PINS[0];
-}
 
 uint8_t mcClampAssignedPhase(uint8_t phase123) {
   return (phase123 >= 1 && phase123 <= 3) ? phase123 : phaseGuardPhase;
@@ -110,7 +94,7 @@ void mcResetRuntimeSlot(uint8_t slotIndex) {
   if (slotIndex >= MC_MAX_SLOTS) return;
   mcRuntime[slotIndex].localEnabled = false;
   mcRuntime[slotIndex].attached = false;
-  mcRuntime[slotIndex].ledcChannel = slotIndex;
+  mcRuntime[slotIndex].ledcChannel = 255;
   mcRuntime[slotIndex].effectivePin = -1;
   mcRuntime[slotIndex].duty = 0;
   mcRuntime[slotIndex].requestedPercent = 0.0f;

@@ -193,6 +193,7 @@ void handleStatusJson() {
 
   doc["control_mode"] = modeLabel();
   doc["sun_sched_mode"] = sunSchedMode;
+  doc["sun_daylight_extend_min"] = sunDaylightExtendMin;
   doc["sun_manual_start_min"] = sunWinStartMin;
   doc["sun_manual_end_min"] = sunWinEndMin;
   doc["sun_daylight_start_min"] = sunDaylightStartMin;
@@ -302,6 +303,7 @@ void handleStatusLightJson() {
   doc["heat_elec_ct_kwh_heat"] = heatElecCtPerKwhHeatNow;
 
   doc["sun_sched_mode"] = sunSchedMode;
+  doc["sun_daylight_extend_min"] = sunDaylightExtendMin;
   doc["sun_daylight_start_min"] = sunDaylightStartMin;
   doc["sun_daylight_end_min"] = sunDaylightEndMin;
   doc["sun_cheapest_start_min"] = sunCheapestStartMin;

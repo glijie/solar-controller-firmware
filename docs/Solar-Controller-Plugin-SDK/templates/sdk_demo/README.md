@@ -1,0 +1,4 @@
+# SDK DEMO 1.0.0 — geen hardware
+Core .04 (2027), API v1 extension 1. Kopieer **alleen** deze map naar src/plugins/sdk_demo. Selecteer SDK DEMO (GEEN hardware) in Multi Controller op een aparte test-ESP32. De voorbeeldpinnen worden gereserveerd, niet ingesteld of gelezen; de fysieke uitgang blijft altijd 0%. Diagnostiek toont de ontvangen begrensde demo-opdracht. Niet gebruiken om een boiler aan te sturen. GPIO-keuze en simulatielimiet zijn opgeslagen pluginvelden.
+Gebruik voor permanente instellingen uitsluitend de centrale Config (exacte payloadlengte, max 128 bytes per slot); geen eigen NVS of bestandssysteemopslag. Zie [configuratieopslag](../../docs/CONFIGURATIEOPSLAG.md) in de volledige SDK-map.
+Voor een eigen plugin: vervang ID, naam, versie, configschema, instelvelden, claims en levenscyclus met hardwarecode die is gecontroleerd tegen de datasheet. Behoud Core en externe contracten. Zie docs in de Solar Controller Plugin SDK. De demo is broncode, geen BIN.

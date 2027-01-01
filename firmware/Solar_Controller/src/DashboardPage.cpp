@@ -12,6 +12,7 @@
 #include "HealthMonitor.h"
 #include "MeterManager.h"
 #include "MultiController.h"
+#include "plugin_api/PluginRegistry.h"
 #include "RelayControl.h"
 #include "StatusLabels.h"
 #include "sensors.h"
@@ -151,6 +152,9 @@ if (dashShowSunWindowLabel && (sunSchedMode == 1 || sunSchedMode == 2)) {
   page += "</div></div></div>";
 
 
+  if(!SCPlugin::registryCount())page += "<div class='help'><b>Geen lokale vermogensregelaars geïnstalleerd.</b> Lokale verwarming geblokkeerd.</div>";
+  else if(!multiControllerGetActiveLocalPwmCount())page += "<div class='help'>Geen lokale vermogensregelaar gereed. Controleer Instellingen → Plugins.</div>";
+
   // KPI + PWM
   page += "<div class='kpiGrid'>";
   page += "<h2 class='kpiTitle'>" + iconSvg("wave") + "Boiler PWM</h2>";
@@ -180,7 +184,7 @@ if (dashShowSunWindowLabel && (sunSchedMode == 1 || sunSchedMode == 2)) {
   page += "</div>";
 
   // ===== Dashboard acties (compact, eigen kader binnen Live status) =====
-  // Patrick wens (step64): Forceer verwarmen + Legionella programma direct onder de live KPI's,
+  //  Forceer verwarmen + Legionella programma direct onder de live KPI's,
   // binnen hetzelfde grote 'Live status' kader, maar wel in een eigen sub-kader (zelfde stijl).
   page += "<div class='actionCard'>";
   page += "<h2 class='modern-card-title'>" + iconSvg("control") + "Snelle acties</h2>";
@@ -225,7 +229,7 @@ if (dashShowSunWindowLabel && (sunSchedMode == 1 || sunSchedMode == 2)) {
 
   
 // ===== Temperatuur (compact) =====
-// Patrick wens: alleen zichtbaar als er minimaal 1 DS18B20 écht aanwezig is (enabled + present).
+//  alleen zichtbaar als er minimaal 1 DS18B20 écht aanwezig is (enabled + present).
 // Als er wel sensoren zijn maar nog geen geldige meetwaarde, tonen we een korte hint.
   bool showTempsCard = false;
   bool anyTempsValue = false;

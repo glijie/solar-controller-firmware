@@ -1,17 +1,165 @@
+## v2027.01.01.04 — 2027-01-01: NVS-opslag
+- Schema 1 (516 bytes) voor pluginselectie blijft leesbaar. Schema 2 bewaart uitsluitend de werkelijk gebruikte ID- en configuratiebytes, legacygegevens en een checksum. Schrijven onder dezelfde NVS-blobkey met terugleescontrole; onbekende/beschadigde formaten worden niet overschreven.
+- 35 bestaande float-instellingen worden verliesvrij gemigreerd naar afzonderlijke U32-sleutels met prefix `f_`. De oude blob wordt pas na succesvolle terugleescontrole verwijderd. Bij mislukte migratie blijft de leesfallback naar de oude waarde bestaan. Geen wijziging in waarden, defaults of regelberekeningen.
+- 19 expliciet opgesomde ongebruikte opslagkeys worden verwijderd. Historische `mc_hw` en `mcN_pin`, wifi, meter, MQTT en overige configuratie blijven behouden. Geen NVS-reset, geen wijziging aan partitietabel.
+- Bijpassende plugins: Kemo 1.0.3, RobotDyn 1.0.3, GP8630N 1.0.2; Plugin API blijft identiek. De Core bevat geen fysieke plugin.
+- OTA-implementatie, GPIO, PWM, watchdog, beveiliging, HTTP API en MQTT niet gewijzigd. **Let op:** oudere firmware kan de nieuwe NVS-indeling niet lezen. Voor een eventuele downgrade eerst een NVS-back-up van vóór deze migratie bewaren; zonder die back-up kunnen oude firmwareversies instellingen terugzetten naar defaults. Deze wijziging blokkeert OTA/downgrade niet softwarematig.
+- Hosttests en broncontroles: zie `tests/compact_nvs_results.txt` en `tests/plugin_nvs_regression_results.txt`. Geen echte ESP32-compilatie of hardwaretest uitgevoerd. Controleer na opstarten de seriële `[NVS]`-regels en het bewaren van selecties bij herstart.
+
+## v2027.01.01.02 — 2027-01-01
+- Neutrale documentatie en broncodecommentaren, nieuwe versieaanduidingen. Homey Energy Dongle behoudt teststatus (bèta).
+- Bijpassende plugins Kemo 1.0.3, RobotDyn 1.0.3 en GP8630N 1.0.2; regeling, GPIO, MQTT, REST, OTA en opgeslagen configuraties ongewijzigd.
+
+## v2027.01.01.01 — 2026-12-31
+
+## v2027.01.01.01 — compacte, hardware-neutrale Core
+- Core ontvangt percentages. Plugins kiezen afzonderlijk de standalone-voorafronding en de toegestane eindafronding. Kemo en RobotDyn behouden de historische 255 stappen vóór de standalone-planner; Kemo behoudt ook de oorspronkelijke eindafronding. GP8630N gebruikt de oorspronkelijke native precisie, ook in standalone.
+- Eén generieke instellingenweergave en opslagpad voor ChoiceEditor en FieldEditor; bestaande veldnamen, keuzes per slot, configversies, migratie en bestaande RobotDyn DIM-vrijgave blijven behouden.
+- Eén compact pluginregister. Optionele meetbronparser wordt alleen geregistreerd door GP8630N; de Core verzorgt metertransport, timeout en reguliere fallback.
+- Verwijderd: ongebruikte tempnaamhelper, ongebruikte oude OTA-task; voormalige PWM-frequentie/resolutieargumenten in Core zonder functie. Werkende OTA-paden niet aangepast. Historische migratiegegevens blijven staan.
+- Nieuwe bijpassende bronplugins: Kemo 1.0.2, RobotDyn 1.0.2 en GP8630N 1.0.1. Installeer deze versies opnieuw bij deze Core. Geen nieuwe vrijgave, watchdog, GPIO-keuze of API/MQTT-protocolwijziging.
+- Geen fysieke plugin in Core ZIP. Geen Arduino/ESP32-build, flashmeting, netspanningstest of GitHub-publicatie in deze omgeving. Zie tests/optimization_results.txt.
+
+- Nieuwe installatie met precies één compatibele plugin kiest automatisch die plugin voor lokale regelaar 1; standaardconfiguratie van de plugin.
+- Opgeslagen keuzes, ook none, blijven behouden bij updates en uitbreiding van de registry; geen nieuwe bevestiging of andere werking.
+
+## v2026.12.31.08 — 2026-12-31
+- Verplichte handmatige bevestiging bij geldige historische hardwareselectie verwijderd. Generieke automatische migratie gebruikt de bestaande plugin-eigen legacy-callback en bewaart de gevalideerde configuratie.
+- Afzonderlijke RobotDyn 1.0.1 herstelt de oorspronkelijke opgeslagen DIM-vrijgave (A2) en diagnose (2). Geen wijzigingen aan timing, GPIO of oorspronkelijke diagnosebeveiliging.
+- Kemo 1.0.1, GP8630N 1.0.0, normale regelwerking, OTA, MQTT en REST ongewijzigd.
+
+## v2026.12.31.07 — generieke Plugin API uitbreiding
+- API v1 descriptor- en configlayout blijven gelijk; optioneel extension level 1.
+- Generieke multi-field editor, optionele schema-voorstelmigratie, I2C bus/pin/adresclaims, lokale hold zonder PWM-kwantisatie, NORMAL groepsfilter-callback.
+- GP8630N afzonderlijk; Kemo 1.0.1 en RobotDyn 1.0.0 ongewijzigd.
+- Oude NORMAL-route wanneer filter uit is; expliciete opt-in voor één groepsfilter; originele HomeWizard telegram/meet-ID route alleen voor gefilterde NORMAL.
+- Geen veranderingen aan bestaande externe REST/MQTT/HA discovery of OTA broncode; geen publicatie.
+- Hosttests en broncontractcontrole geslaagd; daadwerkelijke ESP32-compilatie en hardwaretest open.
+
+## v2026.12.31.06 — RobotDyn afzonderlijke broncodeplugin
+- Uitsluitend generieke optionele plugin-koppelingen voor diagnoseweergave en controle van voorgestelde configuratiewijzigingen vóór opslag. Geen driver-ID hardcoded in Core-runtime.
+- Losse RobotDyn 1.0.0: oorspronkelijke GPIO's, 50 Hz ISR, timing, RMT-puls, faseberekening, ramp, TEMP/FAN, vrijgave en bestaande stopvoorwaarden. Aansluit-/loskoppeladapter voor de bestaande Plugin API, geen nieuwe regelbeveiliging.
+- Kemo 1.0.1 blijft ongewijzigd; Core-regeling, OTA en partitie blijven zoals in .05.
+- Hosttests (Core, Kemo, RobotDyn afzonderlijk en beide samen) en bronaudit geslaagd. Werkelijke Arduino-ESP32-compilatie en hardwaretests open; geen GitHub-release.
+
+## v2026.12.31.05 — optionele diagnosefase
+- Generieke opt-in `registerDeferredReady`: geslaagde initialisatie met 0% en geen actieve opdracht kan gekoppeld blijven terwijl een plugin op gereedheid wacht. Een plugin zonder opt-in volgt de bestaande strikte startcontrole.
+- Kemo 1.0.1 ongewijzigd; descriptor-layout, OTA, regeling, instellingen en partitie ongewijzigd.
+- Hosttests inclusief opt-in, wachten, verse opdrachten, foutstart en bestaande Kemo-regressie geslaagd; werkelijke ESP32-compilatie en hardwaretests nog open.
+- RobotDyn-plugin wordt nog niet meegeleverd; deze correctie maakt de diagnosefase mogelijk.
+
+## v2026.12.31.04 — oorspronkelijke OTA hersteld
+- Volledige OTA-module uit v2026.12.29.01 teruggezet, inclusief handmatige upload, online check, Update nu en auto-update.
+- Uitsluitend de hardwareafhankelijke stop-aanroepen vervangen door de bestaande generieke plugin-stop. Geen nieuwe profielcontrole, geen wijziging in instellingen, URL's of overige firmware.
+- Geen publicatie op GitHub; profielbewuste updates worden later besproken. Kemo 1.0.1 blijft ongewijzigd.
+- Bronaudit en host/syntax-tests geslaagd; echte ESP32-compilatie en OTA-praktijktest open.
+
+## v2026.12.31.03 — correctie stap 3
+- De oorspronkelijke 8-bit PWM-afronding voor Kemo is hersteld: lroundf((percent / 100.0f) * 255). De manager accepteert de bijbehorende kwantisering.
+- De toegevoegde lokale opdracht-watchdog vervalt voor Kemo. De bestaande netwerkopdracht-timeout blijft gelden.
+- Een optionele legacy-PWM-registratie houdt de aanpassing beperkt tot de plugin die deze aanmeldt; descriptor-layout, overige plugins, regelalgoritmes, instellingen en OTA blijven ongewijzigd.
+- Gebruik de bijbehorende Kemo M240 plugin 1.0.1. Hosttests geslaagd, ESP32-compilatie en hardwaretests nog niet uitgevoerd.
+
+## v2026.12.31.02 — stap 3 (Core voor afzonderlijke Kemo-plugin)
+- Generieke keuze-editor en expliciete legacy-proposal via plugin API v1.
+- GPIO-conflictvalidatie bij opslaan; gereedheidscontrole bij initialisatie.
+- Nieuwe diagnosevelden gpio en legacy_duty uitsluitend in /api/plugins.
+- Kemo M240 wordt apart geleverd, niet in de kale Core. Geen OTA-vrijgave.
+- Hosttests geslaagd; werkelijke ESP32-compilatie en fysieke regressietests nog open.
+
+## v2026.12.31.01 — stap 2 (kale Core, ontwikkelbron)
+- Hardwareaansturing losgekoppeld: generieke Plugin API v1, registry, resourceclaims, lifecycle en stop-latch.
+- Geen Kemo/RobotDyn-broncode in Core; GPIO22 (DS18B20), GPIO18 (relais) en reservering GPIO33 behouden.
+- Dynamische pluginselectie en pluginoverzicht; ontbrekende legacy-selecties blijven herkenbaar en geblokkeerd.
+- NVS-selectieblob met versie, checksum en readback; bestaande legacy-sleutels niet overschrijven. Volledig per-plugin archief volgt.
+- OTA-UI en instellingen behouden, installatie tijdelijk geblokkeerd tot profielbewuste stap 6. Niet publiceren als legacy OTA.
+- Hosttests en geselecteerde syntax-/bronaudit geslaagd; geen ESP32-build of hardwaretest. Zie TESTVERSLAG.
+
+## v2026.12.29.01 - RobotDyn-vrijgave en diagnose
+
+- De fan-opdracht staat onder de lokale RobotDyn-keuze; dit is geen toerentalmeting.
+- De vrijgave werd altijd geweigerd omdat de controle al een opgeslagen vrijgave vereiste. De eerste controle gebruikt nu alleen de actuele hardwarediagnose; de runtime blijft een opgeslagen vrijgave eisen.
+- De diagnose van controller 1 staat onder de hardwarekeuze. RMT-klok, geheugen en zendinstellingen worden na kanaalreservering expliciet gezet en gecontroleerd; een resterende afwijking wordt per register gemeld. Een mislukte koppeling maakt Runtime validatie niet OK. Diagnose 0% geeft geen DIM-pulsen. TEMP wordt voorlopig niet gemeten en blokkeert DIM niet; FAN krijgt continu een aan-opdracht.
+
+## v2026.12.15.04 - Daglichtbalk verwijderd
+
+- Daglichtverlenging is via MQTT instelbaar en als Home Assistant getal zichtbaar; REST en statusvelden zijn vastgelegd voor een toekomstige Homey-app.
+- In Energy strategy staat Uit onderaan de schemakeuze; de opgeslagen moduswaarden zijn gelijk gebleven.
+- Legionella toont in de prijsplanning een tijdvak van geplande start tot uiterste eindtijd, ook over middernacht. De regelcode is niet gewijzigd.
+- De toelichting bij de prijsplanning luidt nu: Gepland advies en aansturing.
+- Temperatuursensoren en OTA gebruiken dezelfde breedte als de overige instellingenpanelen.
+- De gasgrafiek toont vaste gasprijzen direct na herstart met eigen gasdagdatums; omschakelen naar Spot is niet meer nodig.
+- De gele ELEC-balken tonen alleen tijden; gekozen plan of prognose staat bij aanklikken. Een onbedoeld vraagteken in de balktekst is verwijderd.
+- De ELEC-planning toont naast het actuele plan ook prognoses voor volgende dagdelen. Het nachtelijke dagdeel wordt voor de grafiek over middernacht berekend. De regeling zelf is niet aangepast.
+- De afzonderlijke daglichtbalk is uit de prijsplanning verwijderd. De zonregelingsbalk en de daglichtinformatie op het Dashboard blijven beschikbaar.
+
+## v2026.12.15.03 - Daglichtschema en Slim begrenzing
+
+- Slim begrenst het gevraagde aantal blokken tot de beschikbare daglichtblokken; het handmatige venster wordt niet meer als terugval gebruikt.
+- Een afzonderlijke daglichtmodus staat de normale overschotregeling toe van zonsopgang tot zonsondergang, met 0 tot 60 minuten verlenging aan beide kanten.
+- De prijsplanning toont het gekozen daglichtvenster en de begrenzing. Altijd actief blijft ongewijzigd.
+
+## v2026.12.15.02 - Planning bij stroomprijzen
+
+- Prijzen toont inklapbare planningsbalken voor vandaag en morgen met zonregeling, daglicht, ELEC-advies, ELEC-blokken, prijsboost en geplande legionellastart.
+- De daggrafieken delen een tijdsas met de balken. Aantikken toont tijden en bij vandaag staat een lijn voor de actuele tijd.
+
+## v2026.12.15.01 - Instellingen opslaan
+
+- Bij een verbroken verbinding op /settings/save verdween het formulier achter een browserfout. Opslaan verstuurt per onderdeel een kleiner formulier. Gewone wijzigingen laten de lokale uitgangen gekoppeld. De pagina meldt ontbrekende bevestiging en MQTT-publicaties volgen buiten de opslaghandler.
+- Hardwarevalidatie en het opnieuw koppelen van uitgangen blijven bij Multi Controller. De aparte vrijgavecontrole blijft actief.
+
+## v2026.12.14.05 - RobotDyn op 50 Hz
+
+- RobotDyn op 50 Hz filtert vroege Z-C-flanken, berekent de ontsteking per halve periode en blokkeert te late pulsen. De diagnose toont vier tellers. De ADC wordt voor de pininstelling geïnitialiseerd.
+- Extra tijdmarge bij herstart voorkomt schakelen op dezelfde ondergrens. Kemo blijft ongewijzigd.
+
+## v2026.12.14.04 - Naam van de vermogensregelaar
+
+- De keuze RobotDyn 40 A heet nu RobotDyn 16/24/40 A bij alle lokale vermogensregelaars met TEMP en FAN.
+
+## v2026.12.14.03 - RobotDyn met diagnose en afzonderlijke vrijgave
+
+- RobotDyn gebruikt per uitgang een begrensde RMT-puls voor faseaansnijding. Diagnose toont Z-C, TEMP en FAN. De DIM-uitgang vereist afzonderlijke vrijgave met geldige signalen.
+- De vorige versie blokkeerde de driver bij ontbrekende cacheveilige GPTimer-configuratie. Nu rondt de RMT-hardware een gestarte puls af. Bij gemiste timerintervallen vervallen geplande pulsen.
+- Eerdere RobotDyn-profielen starten met DIM uit. Een slave wacht na herstel op een nieuwe masteropdracht.
+
+## v2026.12.14.02 - RobotDyn-driver met geblokkeerde hardware
+
+- RobotDyn-driver toegevoegd met faseaansnijding, nuldoorgangscontrole, temperatuurbeveiliging, ventilatorregeling en stop bij OTA. De hardware blijft geblokkeerd tot verificatie van print en interruptveiligheid.
+- De instellingen tonen de blokkeerreden. Kemo behoudt LEDC. CUR-S blijft buiten gebruik.
+
+## v2026.12.14.01 - Vaste pinindeling voor RobotDyn
+
+- Per lokale uitgang zijn er twee keuzes, Kemo M240 en RobotDyn 40 A. RobotDyn 1 gebruikt altijd GPIO23 voor Z-C. De oude keuze met GPIO34 blijft geblokkeerd tot de gebruiker opnieuw kiest.
+
+## v2026.12.13.02 - Compilatiefout in MultiControllerConfig.cpp
+
+- De ontbrekende declaratie van usedExtra in mcClampConfig is hersteld. De controle op dubbele Kemo-pinnen kan weer bijhouden welke pinnen al zijn toegewezen.
+
+## v2026.12.13.01 - Lokale vermogensregelaars
+
+- Per lokale uitgang is Kemo M240 of RobotDyn 40 A instelbaar. De firmware controleert de pinindeling en voorkomt PWM op RobotDyn-uitgangen. RobotDyn blijft uitgeschakeld.
+- GPIO32 werd bij elke start en herconfiguratie als uitgang laag gezet. De firmware houdt rekening met de TEMP-functie van controller 3. Bestaande instellingen zonder hardwareprofiel blijven Kemo.
+
+## v2026.12.11.01 - Legionellaplanning
+
+- De temperatuurmodus staat boven het duurveld. Het label wisselt tussen Cyclusduur (min) en Maximale cyclusduur (min). De temperatuurinstellingen zijn zichtbaar wanneer de modus aanstaat. Het veld voor de holdtijd heet Holdtijd.
+
 ## v2026.11.22.04 — Modern als vaste weergave
 
 - Modern is de vaste weergave op alle pagina’s. Het paneel Weergave is verwijderd.
 - De oude thema’s en hun losse dashboardgrafieken zijn uit de webbestanden verwijderd.
 - De Homey Energy Dongle gebruikt de compacte lokale verbinding uit de voorgaande bronrelease.
-- Homey Energy Dongle heeft nog teststatus (alfa).
+- Homey Energy Dongle heeft teststatus (bèta).
 
 ## v2026.11.22.03-alpha — Compactere Homey-koppeling
 
 - Voor de Homey Energy Dongle bevat de meegeleverde WebSockets-bibliotheek op ESP32 alleen de lokale verbinding die Athom documenteert.
 
-## v2026.11.22.02-alpha — Homey Energy Dongle (alfa)
+## v2026.11.22.02-alpha — Homey Energy Dongle (bèta)
 
-- Extra meetbron Homey Energy Dongle (alfa) in de bestaande meetbronkeuze.
+- Extra meetbron Homey Energy Dongle (bèta) in de bestaande meetbronkeuze.
 - Rechtstreekse lokale WebSocket op poort 80, pad /ws. De meting bevat alleen nettovermogen en fasestromen L1, L2 en L3.
 - Ondersteunt onversleutelde DSMR-teksttelegrammen met geldige CRC. De bron markeert waarden ouder dan vier seconden als ongeldig.
 - De bestaande regelcyclus leest nettovermogen en fasestromen uit hetzelfde telegram. De drie bestaande meetbronnen behouden hun eigen uitlezing.

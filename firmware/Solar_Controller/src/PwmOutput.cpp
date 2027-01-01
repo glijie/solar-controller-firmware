@@ -6,12 +6,10 @@
 #include "MultiController.h"
 #include "ControllerTemperatureGate.h"
 #include "PhaseBudget.h"
+#include "plugin_api/PluginManager.h"
 
 namespace {
 
-static constexpr uint32_t kPwmFreqHz = 1000;
-static constexpr uint8_t  kPwmResolutionBits = 8;
-static constexpr uint32_t kPwmMaxDuty = 255;
 
 static float applyPhaseGuardHybridLimit(float targetPercent, float currentEffectivePercent, float capMaxPercent) {
   static uint8_t  overCount = 0;
@@ -109,21 +107,21 @@ static float applyPhaseGuardHybridLimit(float targetPercent, float currentEffect
 } // namespace
 
 bool pwmInit() {
-  return multiControllerInitLocalPwmRuntime(kPwmFreqHz, kPwmResolutionBits);
+  return multiControllerInitLocalPwmRuntime();
 }
 
-void pwmWriteDuty(uint32_t duty) {
+void writePrimaryOutputPercent(float percent) {
   const uint32_t now = millis();
   const bool bootLockActive = (pwmBootStartMs != 0) && ((uint32_t)(now - pwmBootStartMs) < PWM_BOOT_LOCK_MS);
   const bool dataReady = lastMeterOk && pwmSeenValidMeterSample;
 
   if (configMode || bootLockActive || !dataReady) {
-    duty = 0;
+    percent = 0;
   }
 
-  if (duty > kPwmMaxDuty) duty = kPwmMaxDuty;
+  if (percent > 100.0f) percent = 100.0f;
   multiControllerSetAppScenario(appMultiControllerCurrentAppScenario());
-  multiControllerApplyLocalPwmState(duty);
+  multiControllerApplyRequestedGroupPercent(percent);
 }
 
 float multiControllerGroupTargetMaxForScenario(uint8_t scenario) {
@@ -225,8 +223,7 @@ void setBoilerDutyPercentForScenario(float targetPercent, uint8_t forcedScenario
   }
 
   lastDutyPercent = targetPercent;
-  const uint32_t duty = (uint32_t)lround((targetPercent / 100.0f) * (float)kPwmMaxDuty);
-  pwmWriteDuty(duty);
+  writePrimaryOutputPercent(SCPlugin::manager().standaloneRequest(targetPercent));
 }
 
 void setBoilerDutyPercent(float targetPercent) {

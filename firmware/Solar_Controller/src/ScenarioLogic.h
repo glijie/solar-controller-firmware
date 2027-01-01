@@ -25,6 +25,8 @@ void heatCompareUpdateNow();
 const char* heatRecommendationLabelNow();
 bool heatExecElecActiveNow();
 void heatCheapPlanInvalidate();
+bool heatCheapEconomicDecisionForPoint(const String& date, int idx, int intervalMin, float elecCt,
+                                       bool& elecCheaper, float* elecHeatCostOut);
 bool heatCheapTemperatureSensorAssignedNow();
 bool heatCheapTemperatureModeEnabledNow();
 bool heatCheapTemperatureSensorValidNow();

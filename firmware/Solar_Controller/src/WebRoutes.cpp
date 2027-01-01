@@ -167,6 +167,9 @@ void handlePricesPage() {
   page += "<div class='card'><div class='hd'><b>Vandaag</b><span class='tag' id='tag_today'>-</span></div><div class='bd'>";
   page += "<div class='spark priceSpark'><div class='chartTip' id='tip_today'></div><canvas id='c_today'></canvas></div>";
   page += "<div class='help' id='h_today'>-</div>";
+  page += "<details class='acc price-plan' id='planning_today' open><summary>Planning tonen / verbergen</summary>"
+          "<div class='help'>Gepland advies en aansturing.</div>"
+          "<div class='price-plan-rows'></div><div class='help price-plan-info' aria-live='polite'></div></details>";
   page += "<details class='acc'><summary>details</summary><div class='bd'><div class='tiny' id='d_today'>-</div></div></details>";
   page += "</div></div>";
 
@@ -174,6 +177,9 @@ void handlePricesPage() {
   page += "<div class='card' id='card_tom'><div class='hd'><b>Morgen</b><span class='tag' id='tag_tom'>-</span></div><div class='bd'>";
   page += "<div class='spark priceSpark'><div class='chartTip' id='tip_tom'></div><canvas id='c_tom'></canvas></div>";
   page += "<div class='help' id='h_tom'>-</div>";
+  page += "<details class='acc price-plan' id='planning_tom' open><summary>Planning tonen / verbergen</summary>"
+          "<div class='help'>Gepland advies en aansturing.</div>"
+          "<div class='price-plan-rows'></div><div class='help price-plan-info' aria-live='polite'></div></details>";
   page += "<details class='acc'><summary>details</summary><div class='bd'><div class='tiny' id='d_tom'>-</div></div></details>";
   page += "</div></div>";
 
@@ -193,6 +199,15 @@ void handlePricesPage() {
   page += "</div></details>";
 
 
+  page += R"PLAN(<style>
+.price-plan-rows{padding:0 10px 8px;display:grid;gap:4px}
+.price-plan-label{font-size:.82rem;font-weight:650;margin-top:3px}
+.price-plan-track{position:relative;background:#17384c;border-radius:6px;min-height:24px;padding-left:4px;font-size:.77rem;line-height:24px;color:#c0d8e6}
+.price-plan-band{position:absolute;top:0;height:100%;border:0;border-radius:5px;color:#061621;font-size:.72rem;font-weight:700;overflow:hidden;white-space:nowrap;cursor:pointer;padding:0;min-width:0}
+.price-plan-band:focus-visible{outline:2px solid white;z-index:2}
+.price-plan-now{position:absolute;top:0;bottom:0;width:1px;background:white;pointer-events:none}
+.price-plan-event{min-width:5px;max-width:5px;overflow:hidden;text-indent:6px}
+</style>)PLAN";
   page += F("<script src='" WEB_PRICES_PATH "'></script>");
 
   page += htmlFooter("prices");
@@ -273,7 +288,6 @@ void registerWebRoutes() {
   server.on("/settings/save", HTTP_POST, handleSettingsSave);
   server.on("/settings/save_sensors", HTTP_POST, handleSettingsSaveSensors);
   server.on("/settings/ha_mqtt_cleanup", HTTP_POST, handleSettingsHaMqttCleanup);
-  server.on("/settings/save", HTTP_POST, handleSettingsSave);
 
   server.onNotFound(handleNotFound);
 }

@@ -3,8 +3,9 @@
 #include "ControllerTemperatureGate.h"
 #include "app_globals.h"
 #include "ScenarioLogic.h"
+#include "sensors.h"
+#include "plugin_api/PluginManager.h"
 
-#include <driver/gpio.h>
 #include <math.h>
 #include <stdio.h>
 #include <time.h>
@@ -100,19 +101,9 @@ static float mcApplyLocalMasterPrioritySoftStartForSlot(uint8_t slotIndex, float
 static uint8_t mcCountRequestedLocalPwmOutputs() {
   uint8_t count = 0;
   for (uint8_t i = 0; i < MC_MAX_SLOTS; i++) {
-    if (mcSlotUsesLocalPwmRequested(i)) count++;
+    if (mcSlotUsesLocalPwmRequested(i) && mcSlots[i].pluginId != "none") count++;
   }
   return count;
-}
-
-static void mcSafePinLow(int pin) {
-  if (pin < 0) return;
-  pinMode(pin, OUTPUT);
-  digitalWrite(pin, LOW);
-#ifdef SOC_GPIO_SUPPORT_RTC_INDEPENDENT
-  // niets extra nodig; compat placeholder voor bestaande stijl
-#endif
-  gpio_pulldown_en((gpio_num_t)pin);
 }
 
 static void mcApplySlaveEmergencyPhaseGuard(float assigned[MC_MAX_SLOTS]) {
@@ -264,71 +255,44 @@ float mcGetScenarioEligibleMaxPercent(uint8_t scenario) {
   return total;
 }
 
-static void mcDetachAllRuntimeSlots() {
-  for (uint8_t i = 0; i < MC_MAX_SLOTS; i++) {
-    if (mcRuntime[i].attached && mcRuntime[i].effectivePin >= 0) {
-      ledcWriteChannel(mcRuntime[i].ledcChannel, 0);
-      ledcDetach((uint8_t)mcRuntime[i].effectivePin);
-      mcSafePinLow(mcRuntime[i].effectivePin);
-    }
-    mcResetRuntimeSlot(i);
+// The PluginManager owns the actually bound driver, immutable configuration and
+// lifecycle. Core never writes hardware pins or peripheral registers.
+static void mcSyncPluginSlot(uint8_t i, const char* failure = nullptr) {
+  const auto state=SCPlugin::manager().state(i);
+  auto& out=mcRuntime[i];
+  const bool wasAttached=out.attached;
+  out.attached=out.localEnabled=state.bound && state.status.ready && !SCPlugin::manager().latched();
+  out.effectivePin=state.status.pin;
+  out.ledcChannel=state.status.channel;
+  out.percent=out.attached?state.status.appliedPercent:0;
+  out.duty=out.attached?state.status.legacyDuty:0;
+  if(!out.attached) {
+    out.allowedPercent=0;
+    out.hasHeadroom=false;
+    out.headroomPercent=0;
+    out.blocked=mcSlotUsesLocalPwmRequested(i);
+    if(out.blocked) {
+      if(mcSlots[i].pluginId=="none")out.blockReason="Geen vermogensregelaar geselecteerd.";
+      else if(!SCPlugin::findPlugin(mcSlots[i].pluginId.c_str()))out.blockReason=mcSlots[i].pluginId+" ontbreekt; uitgang geblokkeerd.";
+      else if(failure && *failure)out.blockReason=failure;
+      else out.blockReason=state.status.reason && *state.status.reason?state.status.reason:"Plugin niet gereed.";
+    } else out.blockReason="";
+  } else if(!wasAttached) {
+    out.blocked=false;out.blockReason="";out.hasHeadroom=false;out.headroomPercent=0;
   }
-
-  mcSafePinLow(MC_PRIMARY_PWM_PIN);
-  for (size_t i = 0; i < 3; i++) mcSafePinLow(MC_EXTRA_PWM_PINS[i]);
 }
-
-static bool mcAttachRequestedSlots(bool primaryOnly) {
-  bool ok = true;
-
-  for (uint8_t i = 0; i < MC_MAX_SLOTS; i++) {
-    if (!mcSlotUsesLocalPwmRequested(i)) continue;
-    if (primaryOnly && i > 0) continue;
-
-    const int pin = (i == 0) ? MC_PRIMARY_PWM_PIN : mcSlots[i].pwmPin;
-    mcRuntime[i].localEnabled = true;
-    mcRuntime[i].ledcChannel = i;
-    mcRuntime[i].effectivePin = pin;
-
-    if (ledcAttachChannel((uint8_t)pin, mcRuntimePwmFreqHz, mcRuntimePwmResolutionBits, (int8_t)i)) {
-      mcRuntime[i].attached = true;
-      mcRuntime[i].duty = 0;
-      mcRuntime[i].percent = 0.0f;
-      ledcWriteChannel(i, 0);
-    } else {
-      mcRuntime[i].attached = false;
-      mcRuntime[i].duty = 0;
-      mcRuntime[i].percent = 0.0f;
-      ok = false;
-      mcSafePinLow(pin);
-    }
+static void mcSyncPluginTotals(const char* failure = nullptr) {
+  if(SCPlugin::manager().latched()) {
+    mcRuntimeValid=false;mcFallbackActive=true;mcFallbackReason="Plugins geblokkeerd tot herstart.";
+    failure=mcFallbackReason.c_str();
   }
-
-  mcEffectiveLocalPwmCount = 0;
-  for (uint8_t i = 0; i < MC_MAX_SLOTS; i++) {
-    if (mcRuntime[i].localEnabled && mcRuntime[i].attached) mcEffectiveLocalPwmCount++;
+  mcEffectiveLocalPwmCount=0;mcAssignedGroupPercent=0;
+  for(uint8_t i=0;i<MC_MAX_SLOTS;++i) {
+    mcSyncPluginSlot(i,failure);
+    if(mcRuntime[i].attached)++mcEffectiveLocalPwmCount;
+    mcAssignedGroupPercent+=mcRuntime[i].percent;
   }
-
-  return ok;
-}
-
-static float mcMaxDutyFloat() {
-  const uint32_t maxDuty = (1UL << mcRuntimePwmResolutionBits) - 1UL;
-  return (maxDuty > 0UL) ? (float)maxDuty : 255.0f;
-}
-
-static uint32_t mcPercentToDuty(float percent) {
-  if (percent < 0.0f) percent = 0.0f;
-  if (percent > 100.0f) percent = 100.0f;
-  const float maxDuty = mcMaxDutyFloat();
-  return (uint32_t)lroundf((percent / 100.0f) * maxDuty);
-}
-
-static float mcDutyToPercent(uint32_t duty) {
-  const float maxDuty = mcMaxDutyFloat();
-  if (maxDuty <= 0.0f) return 0.0f;
-  if ((float)duty > maxDuty) duty = (uint32_t)maxDuty;
-  return ((float)duty / maxDuty) * 100.0f;
+  lastDutyPercent=mcRuntime[0].percent;
 }
 
 static uint8_t mcCollectActiveLocalSlots(uint8_t outSlots[MC_MAX_SLOTS]) {
@@ -361,20 +325,25 @@ static void mcApplyLocalRuntimeSlotTarget(uint8_t slotIndex, float rawRequestedP
     if (syncRequestedToAllowed) rawRequested = 0.0f;
   }
 
-  mcRuntime[slotIndex].requestedPercent = syncRequestedToAllowed ? safeAllowed : rawRequested;
-  mcRuntime[slotIndex].allowedPercent = safeAllowed;
-
-  if (mcRuntime[slotIndex].attached) {
-    const uint32_t duty = mcPercentToDuty(safeAllowed);
-    ledcWriteChannel(mcRuntime[slotIndex].ledcChannel, duty);
-    mcRuntime[slotIndex].duty = duty;
-    mcRuntime[slotIndex].percent = mcDutyToPercent(duty);
-  } else {
-    mcRuntime[slotIndex].duty = 0;
-    mcRuntime[slotIndex].percent = 0.0f;
-    if (mcRuntime[slotIndex].localEnabled && mcRuntime[slotIndex].effectivePin >= 0) {
-      mcSafePinLow(mcRuntime[slotIndex].effectivePin);
-    }
+  const uint32_t now=millis();
+  const bool remote=!syncRequestedToAllowed && mcRole==MC_ROLE_SLAVE;
+  uint32_t validMs=5000UL+minUpdateIntervalMs;
+  if(remote) {
+    const uint32_t age=now-mcRemoteTargetsReceivedMs;
+    validMs=mcHasFreshRemoteTargets() && age<mcRemoteTargetsTtlMs?mcRemoteTargetsTtlMs-age:0;
+  }
+  if(!mcRuntime[slotIndex].attached || !mcConfigValid || !mcRuntimeValid ||
+      configMode || now-pwmBootStartMs<PWM_BOOT_LOCK_MS ||
+      (!remote && (!lastMeterOk || !pwmSeenValidMeterSample)))safeAllowed=0;
+  if(!validMs)safeAllowed=0;
+  const auto result=SCPlugin::manager().apply(slotIndex,safeAllowed,validMs,now,!remote);
+  mcSyncPluginSlot(slotIndex);
+  auto& out=mcRuntime[slotIndex];
+  out.requestedPercent=syncRequestedToAllowed?safeAllowed:rawRequested;
+  out.allowedPercent=out.attached?safeAllowed:0;
+  if(!out.attached) return;
+  if(result.reason && *result.reason && result.appliedPercent < safeAllowed) {
+    out.blocked=true;out.blockReason=result.reason;out.hasHeadroom=false;out.headroomPercent=0;return;
   }
 
   mcRuntime[slotIndex].blocked = false;
@@ -482,14 +451,22 @@ uint8_t mcCollectScenarioEligibleLocalSlots(uint8_t scenario, uint8_t outSlots[M
   return count;
 }
 
-void multiControllerPrepareSafePins() {
-  mcSafePinLow(MC_PRIMARY_PWM_PIN);
-  for (size_t i = 0; i < 3; i++) mcSafePinLow(MC_EXTRA_PWM_PINS[i]);
+void multiControllerResetHardwareTargets() {
+  lastDutyPercent = 0.0f;
+  mcResetAllRemotePriorityRamps();
+  mcResetAllLocalMasterPriorityRamps();
+  mcClearRemoteTargets("Hardware gewijzigd. Wachten op nieuwe doelen.");
 }
 
-bool multiControllerInitLocalPwmRuntime(uint32_t pwmFreqHz, uint8_t pwmResolutionBits) {
-  mcRuntimePwmFreqHz = pwmFreqHz;
-  mcRuntimePwmResolutionBits = pwmResolutionBits;
+void multiControllerStopPlugins(const char* reason) {
+  SCPlugin::manager().stopAll(reason,true);
+  multiControllerResetHardwareTargets();
+  mcSyncPluginTotals(reason);
+}
+
+bool multiControllerInitLocalPwmRuntime() {
+  // Stop old binding before config, planner or storage operations.
+  SCPlugin::manager().endAll();
   mcRequestedLocalPwmCount = mcCountRequestedLocalPwmOutputs();
   mcEffectiveLocalPwmCount = 0;
   mcRequestedGroupPercent = 0.0f;
@@ -513,42 +490,57 @@ bool multiControllerInitLocalPwmRuntime(uint32_t pwmFreqHz, uint8_t pwmResolutio
   mcFallbackActive = !mcConfigValid;
   mcFallbackReason = mcConfigValid ? "Geen fallback actief" : configReason;
 
-  mcDetachAllRuntimeSlots();
-
-  bool ok = mcAttachRequestedSlots(mcFallbackActive);
-
-  if (!ok && !mcFallbackActive) {
-    mcRuntimeValid = false;
-    mcFallbackActive = true;
-    mcFallbackReason = "Lokale PWM-runtime niet volledig klaar; veilige terugval naar alleen controller 1.";
-    mcDetachAllRuntimeSlots();
-    ok = mcAttachRequestedSlots(true);
+  // The staged Core blocks all local outputs on invalid topology or unsafe claims.
+  // Hardware fallback parity will be verified when the first physical plugins are ported.
+  for(uint8_t i=0;i<MC_MAX_SLOTS;++i) mcResetRuntimeSlot(i);
+  SCPlugin::Selection selections[MC_MAX_SLOTS]{};
+  for(uint8_t i=0;i<MC_MAX_SLOTS;++i)
+    selections[i]={mcSlotUsesLocalPwmRequested(i),mcSlots[i].pluginId.c_str(),mcSlots[i].pluginConfig};
+  const char* reason=nullptr;
+  if(!mcConfigValid || !multiControllerEnsurePluginStorage()) {
+    SCPlugin::manager().endAll();
+    mcRuntimeValid=false;
+    mcFallbackActive=true;
+    if(mcConfigValid)mcFallbackReason="Pluginopslag niet valide; uitgangen geblokkeerd.";
+  } else if(!SCPlugin::manager().start(selections,SCPlugin::currentTarget(),reason)) {
+    mcRuntimeValid=false;
+    mcFallbackActive=true;
+    mcFallbackReason=reason?reason:"Plugininitialisatie mislukt.";
   }
+  mcSyncPluginTotals(mcRuntimeValid?nullptr:mcFallbackReason.c_str());
+  mcRebuildGroupModel();
+  return mcConfigValid && mcRuntimeValid;
+}
 
-  if (!ok) {
-    mcRuntimeValid = false;
-    mcFallbackActive = true;
-    mcFallbackReason = "Primaire PWM-uitgang kon niet veilig worden geïnitialiseerd; PWM blijft op 0%.";
+void multiControllerServicePlugins() {
+  const uint32_t now=millis();
+  const bool remote=mcRole==MC_ROLE_SLAVE && !multiControllerSlaveLegionellaOverrideActive();
+  for(uint8_t i=0;i<MC_MAX_SLOTS;++i) {
+    const auto before=SCPlugin::manager().state(i);
+    if(!before.bound)continue;
+    if(!mcConfigValid || !mcRuntimeValid || configMode || now-pwmBootStartMs<PWM_BOOT_LOCK_MS ||
+       (remote?!mcHasFreshRemoteTargets():(!lastMeterOk||!pwmSeenValidMeterSample)) ||
+       (controllerTemperatureGateAppliesToScenario(mcCurrentScenario) && !controllerTemperatureGateIsReleased(i)))
+      SCPlugin::manager().stop(i,"Core-beveiliging actief.");
   }
-
-  if (mcRequestedLocalPwmCount < 1) mcRequestedLocalPwmCount = 1;
-  if (!mcFallbackActive && mcEffectiveLocalPwmCount != mcRequestedLocalPwmCount) {
-    mcRuntimeValid = false;
-    mcFallbackActive = true;
-    mcFallbackReason = "Niet alle lokale PWM-uitgangen zijn actief geworden; veilige terugval naar alleen controller 1.";
-    mcDetachAllRuntimeSlots();
-    const bool primaryOk = mcAttachRequestedSlots(true);
-    if (!primaryOk) {
-      mcRuntimeValid = false;
-      mcFallbackReason = "Primaire PWM-uitgang kon niet veilig worden geïnitialiseerd; PWM blijft op 0%.";
+  SCPlugin::manager().service(now);
+  if(SCPlugin::manager().latched()) {
+    mcRuntimeValid=false;
+    mcFallbackActive=true;
+    mcFallbackReason="Plugins geblokkeerd tot herstart.";
+    multiControllerResetHardwareTargets();
+  }
+  for(uint8_t i=0;i<MC_MAX_SLOTS;++i) {
+    const auto state=SCPlugin::manager().state(i);
+    const bool ready=state.bound && state.status.ready && !SCPlugin::manager().latched();
+    if(ready!=mcRuntime[i].attached || state.status.interrupted) {
+      mcResetAllRemotePriorityRamps();
+      mcResetAllLocalMasterPriorityRamps();
+      if(mcRole==MC_ROLE_SLAVE)mcClearRemoteTargets("Pluginstatus gewijzigd. Wacht op verse masteropdracht.");
+      SCPlugin::manager().stop(i,"Pluginstatus gewijzigd. Wacht op verse opdracht.");
     }
   }
-
-  if (!mcFallbackActive) {
-    mcFallbackReason = "Geen fallback actief";
-  }
-
-  return (!mcFallbackActive && mcConfigValid && mcRuntimeValid);
+  mcSyncPluginTotals(mcRuntimeValid?nullptr:mcFallbackReason.c_str());
 }
 
 void multiControllerSetAppScenario(uint8_t scenario) {
@@ -560,7 +552,7 @@ void multiControllerSetAppScenario(uint8_t scenario) {
 
 void multiControllerApplyRequestedGroupPercentForScenario(float requestedPercent, uint8_t scenario) {
   controllerTemperatureGateRefresh();
-  if (requestedPercent < 0.0f) requestedPercent = 0.0f;
+  if (!isfinite(requestedPercent) || requestedPercent < 0.0f) requestedPercent = 0.0f;
 
   uint8_t effectiveScenario = mcResolveEffectiveScenario(requestedPercent, scenario);
   const float maxGroupPercent = mcGetScenarioEligibleMaxPercent(effectiveScenario);
@@ -631,6 +623,7 @@ void multiControllerApplyRequestedGroupPercentForScenario(float requestedPercent
   // Deze ESP voert dan alleen remote targets uit of wacht veilig op nieuwe opdrachten,
   // behalve wanneer een expliciete lokale override actief is (bijv. legionella).
   if (slaveRole && !localLegionellaOverrideActive) {
+    mcSyncPluginTotals();
     lastDutyPercent = multiControllerGetPrimaryAssignedPercent();
     return;
   }
@@ -638,6 +631,7 @@ void multiControllerApplyRequestedGroupPercentForScenario(float requestedPercent
   mcPlanGroupPriorityTargets(mcRequestedGroupPercent, mcCurrentScenario);
   mcApplyMasterGroupPhaseGuardToPlannerTargets(mcCurrentScenario);
   mcApplyMasterPlannerLocalTargets(mcCurrentScenario);
+  mcSyncPluginTotals();
   mcRebuildGroupModel();
   lastDutyPercent = multiControllerGetPrimaryAssignedPercent();
 }
@@ -646,13 +640,8 @@ void multiControllerApplyRequestedGroupPercent(float requestedPercent) {
   multiControllerApplyRequestedGroupPercentForScenario(requestedPercent, mcAppScenario);
 }
 
-void multiControllerApplyLocalPwmState(uint32_t primaryDuty) {
-  const uint32_t maxDuty = (1UL << mcRuntimePwmResolutionBits) - 1UL;
-  if (primaryDuty > maxDuty) primaryDuty = maxDuty;
-  multiControllerApplyRequestedGroupPercent(mcDutyToPercent(primaryDuty));
-}
-
-void multiControllerReconfigureLocalPwmRuntime(uint32_t pwmFreqHz, uint8_t pwmResolutionBits, uint32_t primaryDuty) {
-  multiControllerInitLocalPwmRuntime(pwmFreqHz, pwmResolutionBits);
-  multiControllerApplyLocalPwmState(primaryDuty);
+void multiControllerReconfigureLocalPwmRuntime() {
+  // Rebinding never resumes an old heat command. The normal regulation supplies a fresh target.
+  multiControllerResetHardwareTargets();
+  multiControllerInitLocalPwmRuntime();
 }

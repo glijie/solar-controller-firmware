@@ -133,6 +133,20 @@ Volledige integratie van **Nordpool spotprijzen**.
 
 Hiermee wordt energieverbruik automatisch verschoven naar de economisch meest gunstige momenten.
 
+**Zonregeling en prijsplanning**
+
+Kies zelf wanneer de Solar Controller zonne-overschot mag benutten:
+
+- **Altijd actief** – 24 uur per dag beschikbaar.
+- **Handmatig tijdvenster** – binnen zelfgekozen tijden.
+- **Slim** – selecteert de goedkoopste prijsblokken binnen het daglichtvenster.
+- **Zonsopgang tot zonsondergang** – volgt automatisch het daglicht, met maximaal 60 minuten verlenging vóór zonsopgang en na zonsondergang.
+- **Uit** – de normale zonregeling is uitgeschakeld; de overige ingestelde verwarmingsfuncties blijven beschikbaar.
+
+Elektrisch verwarmen bij gunstige stroomprijzen kan worden gepland in één of twee dagdelen. Het nieuwe visuele planningsoverzicht toont voor vandaag en morgen de zonregeling, ELEC-advies, geselecteerde ELEC-blokken, prijsboost en het legionellaprogramma direct onder de stroomprijzen. Tik op een planning om de tijden te bekijken.
+
+Bekijk de [voorbeelden van de prijsplanning](firmware/Solar_Controller/README.md#voorbeelden-van-de-prijsplanning).
+
 ---
 
 ### ⚡ P1-meter compatibiliteit (bewezen)
@@ -307,6 +321,7 @@ De Solar Controller is ontstaan uit de wens om:
 - 👉 [beschrijving multi conroller](docs/MULTI_CONTROLLER_MASTER_SLAVE_KORT.md)
 - 👉 [instellingen multi controller](docs/MULTI_CONTROLLER_MASTER_SLAVE_INSTELLEN.md)
 - 👉 [DSMR Reader HomeWizard bridge](dsmr-bridge/README.md)
+- 👉 [Zelf plugins ontwikkelen (Plugin SDK)](https://github.com/glijie/Solar-Controller-Plugin-SDK)
 
 
 ---

@@ -232,6 +232,7 @@ uint16_t mqttCleanupHADiscovery() {
     {"number", "leg_hold_min"},
     {"number", "sun_cheapest_blocks"},
     {"number", "sun_daylight_margin_min"},
+    {"number", "sun_daylight_extend_min"},
     {"number", "sun_lat"},
     {"number", "sun_lon"},
     {"number", "elec_fixed_ct"},
@@ -591,7 +592,7 @@ for (int i = 0; i < tempSensorCount; i++) {
             0.1f, 50.0f, 0.5f, "%");
 
 // --------- 5) Safety limits (numbers) ---------
-pubNumber("max_output_pct", "Max output (Kemo)", base + "/limits/max_output_pct/set", base + "/limits/max_output_pct/state",
+pubNumber("max_output_pct", "Max output (regelaar)", base + "/limits/max_output_pct/set", base + "/limits/max_output_pct/state",
           0.0f, 100.0f, 1.0f, "%");
 pubNumber("legionella_output_pct", "Legionella output limiet", base + "/limits/legionella_output_pct/set", base + "/limits/legionella_output_pct/state",
           0.0f, 100.0f, 1.0f, "%");
@@ -660,7 +661,7 @@ pubNumber("leg_hold_min",      "Legionella hold",     base + "/legionella/hold_m
   // Home Assistant MQTT Discovery entities for the Energy strategy section.
   // We base most "state" values on the main status JSON so HA always reflects the UI/logic state.
   {
-    // Select: schema / mode shown as friendly label (ALWAYS/HANDMATIG/CHEAPEST DAYLIGHT/UIT)
+    // Select: schema / mode shown as friendly label.
     StaticJsonDocument<768> d;
     d["name"] = String(DEVICE_NAME) + " Zonregeling schema (NORMAL)";
     d["unique_id"] = haUniqueId("sun_sched_mode");
@@ -671,12 +672,14 @@ pubNumber("leg_hold_min",      "Legionella hold",     base + "/legionella/hold_m
     opts.add("ALWAYS");
     opts.add("HANDMATIG");
     opts.add("CHEAPEST DAYLIGHT");
+    opts.add("DAYLIGHT");
     opts.add("UIT");
     // Map label -> numeric mode expected by the firmware
     d["command_template"] =
       "{% if value == 'ALWAYS' %}0"
       "{% elif value == 'HANDMATIG' %}1"
       "{% elif value == 'CHEAPEST DAYLIGHT' %}2"
+      "{% elif value == 'DAYLIGHT' %}4"
       "{% else %}3{% endif %}";
     d["entity_category"] = "config";
     haAddAvailability(d);
@@ -737,6 +740,8 @@ pubNumber("leg_hold_min",      "Legionella hold",     base + "/legionella/hold_m
             1.0f, 96.0f, 1.0f, "blokken");
   pubNumber("sun_daylight_margin_min", "Energy strategy - Marge (min)", base + "/sun/daylight_margin_min/set", base + "/sun/daylight_margin_min/state",
             0.0f, 180.0f, 1.0f, "min");
+  pubNumber("sun_daylight_extend_min", "Energy strategy - Verlenging daglicht (min)", base + "/sun/daylight_extend_min/set", base + "/sun/daylight_extend_min/state",
+            0.0f, 60.0f, 1.0f, "min");
   pubNumber("sun_lat", "Energy strategy - Latitude", base + "/sun/lat/set", base + "/sun/lat/state",
             -90.0f, 90.0f, 0.001f, "°");
   pubNumber("sun_lon", "Energy strategy - Longitude", base + "/sun/lon/set", base + "/sun/lon/state",

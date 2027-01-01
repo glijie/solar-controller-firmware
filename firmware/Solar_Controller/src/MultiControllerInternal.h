@@ -2,8 +2,6 @@
 
 #include "MultiController.h"
 
-static constexpr int MC_PRIMARY_PWM_PIN = 25;
-static constexpr int MC_EXTRA_PWM_PINS[3] = {26, 27, 32};
 
 static constexpr uint32_t MC_PEER_POLL_INTERVAL_MS = 1000UL;
 static constexpr uint32_t MC_PEER_HTTP_TIMEOUT_MS = 350UL;
@@ -134,8 +132,6 @@ extern uint8_t mcGroupModelDiscoveredCount;
 extern bool mcGroupModelClamped;
 extern String mcGroupModelReason;
 extern uint8_t mcPeerRoundRobinIndex;
-extern uint32_t mcRuntimePwmFreqHz;
-extern uint8_t mcRuntimePwmResolutionBits;
 extern bool mcConfigValid;
 extern bool mcRuntimeValid;
 extern bool mcFallbackActive;
@@ -169,13 +165,12 @@ extern float mcRemoteTargetsPerSlot[MC_MAX_SLOTS];
 extern String mcRemoteTargetsOwnerIp;
 extern String mcRemoteTargetsReason;
 
-bool mcIsAllowedExtraPin(int pin);
-int mcDefaultPinForSlot(uint8_t slotIndex);
 void mcResetRuntimeSlot(uint8_t slotIndex);
 void mcResetGroupParticipant(uint8_t idx);
 void mcRebuildGroupModel();
 String mcScenarioLabel(uint8_t scenario);
 bool mcValidateConfig(String& reason);
+
 
 float mcGetMeasuredPhaseCurrentA(uint8_t phase123);
 void mcResetPerPhaseGuardState();

@@ -17,6 +17,7 @@ String isoDateAddDays(const String& iso, int deltaDays);
 String fmtDateDMYFromIso(const String& iso);
 int isoDeltaMinutes(const String& startIso, const String& endIso);
 
+bool pricePlanningDaylight(time_t day, int& sunrise, int& sunset);
 void recomputeCheapestDaylightWindowIfNeeded();
 bool normalAllowedByScheduleNow();
 bool appNormalAllowedByScheduleNow();

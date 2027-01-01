@@ -66,9 +66,107 @@ void gasTick(){
   }
 }
 
+// Alleen uitlezen. De prognose verandert geen gekozen vensters of uitgangen.
+static void appendPricePlanning(JsonObject plan) {
+  plan["sun_mode"] = sunSchedMode;
+  plan["sun_start"] = sunWinStartMin;
+  plan["sun_end"] = sunWinEndMin;
+  plan["sun_blocks"] = sunCheapNBlocks;
+  plan["sun_margin"] = sunDaylightMarginMin;
+  plan["sun_extend"] = sunDaylightExtendMin;
+  plan["elec_enabled"] = heatAutoEnabled;
+  plan["elec_auto"] = heatExecElecWhenCheaper;
+  plan["elec_blocks"] = heatCheapBlocksEnabled && elecPriceSource == 0;
+  plan["elec_count"] = heatCheapNBlocks;
+  plan["elec_parts"] = heatCheapDayParts;
+  plan["boundary1"] = heatCheapBoundary1Min;
+  plan["boundary2"] = heatCheapBoundary2Min;
+  plan["boost_enabled"] = npBoostEnabled;
+  if (!timeIsValid()) return;
+
+  const time_t now = time(nullptr);
+  struct tm local;
+  localtime_r(&now, &local);
+  plan["now"] = local.tm_hour * 60 + local.tm_min;
+  local.tm_hour = 12;
+  local.tm_min = local.tm_sec = 0;
+  const time_t nextLeg = legScheduleEnabled ? computeNextLegionellaEpoch() : 0;
+  const time_t legDeadline = nextLeg ? nextLeg + (time_t)legDurationMin * 60 : 0;
+  for (int day = 0; day < 2; ++day) {
+    if (day) ++local.tm_mday;
+    local.tm_isdst = -1;
+    const time_t noon = mktime(&local);
+    const String date = isoDateLocal(noon);
+    JsonObject info = plan.createNestedObject(day ? "tom" : "today");
+    info["date"] = date;
+    int sunrise, sunset;
+    if (pricePlanningDaylight(noon, sunrise, sunset) && sunrise < sunset) {
+      info["rise"] = sunrise;
+      info["set"] = sunset;
+    }
+    if (!day && sunWinDate == date && sunCheapestStartMin >= 0 && sunCheapestEndMin >= 0) {
+      info["sun_start"] = sunCheapestStartMin;
+      info["sun_end"] = sunCheapestEndMin;
+    }
+    if (nextLeg && isoDateLocal(nextLeg) == date) {
+      struct tm start;
+      localtime_r(&nextLeg, &start);
+      info["leg_start"] = start.tm_hour * 60 + start.tm_min;
+      if (isoDateLocal(legDeadline) != date) info["leg_end"] = 1440;
+    }
+    if (legDeadline && isoDateLocal(legDeadline) == date) {
+      struct tm end;
+      localtime_r(&legDeadline, &end);
+      if (isoDateLocal(nextLeg) != date) info["leg_start"] = 0;
+      info["leg_end"] = end.tm_hour * 60 + end.tm_min;
+    }
+    if (heatCheapPlanValid && (date == heatCheapPlanStartDate || date == heatCheapPlanEndDate)) {
+      info["elec_start"] = date == heatCheapPlanStartDate ? heatCheapPlanStartIdx * heatCheapPlanIntervalMin : 0;
+      info["elec_end"] = date == heatCheapPlanEndDate ? heatCheapPlanEndIdxExcl * heatCheapPlanIntervalMin : 1440;
+    }
+
+    const float* prices = day ? npTomorrowCt : npTodayCt;
+    const int count = day ? npTomorrowN : npTodayN;
+    const int step = day ? npIntervalMinTomorrow : npIntervalMinToday;
+    const bool datedPrices = npEnabled && date == (day ? npDateTomorrow : npDateToday);
+    if (!datedPrices || (step != 15 && step != 60) || count != 1440 / step) continue;
+    String advice, boost;
+    advice.reserve(count);
+    boost.reserve(count);
+    int order[96];
+    int eligible = 0;
+    for (int i = 0; i < count; ++i) {
+      bool cheaper = false;
+      const float elec = elecPriceSource == 0 ? npEffectiveCtKwh(prices[i]) : elecFixedCtKwhAllIn;
+      const bool valid = heatAutoEnabled && heatCheapEconomicDecisionForPoint(date, i, step, elec, cheaper, nullptr);
+      advice += valid ? (cheaper ? '1' : '0') : '?';
+      boost += '0';
+      if (day && npBoostEnabled && npBoostPriceCtKwh(prices[i]) <= npBoostThresholdCt) order[eligible++] = i;
+    }
+    if (npBoostEnabled && day) {
+      // Dezelfde selectievolgorde en afhandeling van gelijke prijzen als vandaag.
+      for (int i = 0; i < eligible && i < npBoostNBlocks; ++i) {
+        int best = i;
+        for (int j = i + 1; j < eligible; ++j)
+          if (npBoostPriceCtKwh(prices[order[j]]) < npBoostPriceCtKwh(prices[order[best]])) best = j;
+        const int chosen = order[best];
+        order[best] = order[i];
+        order[i] = chosen;
+        boost.setCharAt(chosen, '1');
+      }
+    } else if (npBoostEnabled) {
+      for (int i = 0; i < npBoostSelectedN; ++i)
+        if (npBoostIdx[i] >= 0 && npBoostIdx[i] < count) boost.setCharAt(npBoostIdx[i], '1');
+    }
+    info["advice"] = advice;
+    info["boost"] = boost;
+  }
+}
+
 // JSON API voor web UI
 void handlePricesJson(){
-  StaticJsonDocument<4096> doc;
+  DynamicJsonDocument doc(6144);
+  appendPricePlanning(doc.createNestedObject("planning"));
 
   doc["enabled"] = npEnabled;
   doc["area"] = npArea;

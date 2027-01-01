@@ -220,7 +220,7 @@ page += "<div class='card'><div class='hd'><b>Modus</b><span class='tag'>bedieni
   page += "<div class='card'><div class='hd'><b>Vermogen limieten</b><span class='tag'>safety</span></div><div class='bd'>";
   page += "<form method='POST' action='/control/save_limits'>";
 
-  page += "<label>Max output naar Kemo [%] (globale safety)</label>";
+  page += "<label>Max output vermogensregelaar [%] (globale safety)</label>";
   page += "<input type='number' min='0' max='100' step='1' name='max_output_pct' value='" + String(maxOutputPercentLimit,1) + "'>";
 
   page += "<label>Legionella output limiet [%]</label>";
@@ -235,7 +235,7 @@ page += "<div class='card'><div class='hd'><b>Modus</b><span class='tag'>bedieni
   page += "<form method='POST' action='/control/save_temp_gate'>";
   const uint8_t ctgVisibleCount = (mcEnabled && mcRole == MC_ROLE_MASTER) ? mcControllerCount : 1;
   if (ctgVisibleCount <= 1) {
-    page += "<div class='help'>Deze functie bepaalt simpel of controller 1 wel of niet mag meedoen op basis van temperatuur. Controller 1 blijft de vaste lokale uitgang op GPIO25.</div>";
+    page += "<div class='help'>Deze functie bepaalt simpel of controller 1 wel of niet mag meedoen op basis van temperatuur. Controller 1 blijft de lokale uitgang; de plugin bepaalt de GPIO.</div>";
   } else {
     page += "<div class='help'>Per controller kun je bepalen of temperatuurvrijgave actief is. Controllers die geblokkeerd zijn, doen niet mee in de regeling.</div>";
   }
@@ -249,10 +249,11 @@ page += "<div class='card'><div class='hd'><b>Modus</b><span class='tag'>bedieni
     if (i > 0) page += "<div class='sep'></div>";
     const bool localTempConfig = controllerTemperatureGateUsesLocalSensorConfig(mcRole, i);
     page += "<div class='help'><b>" + htmlAttrEscape(ctrlName) + "</b>";
-    if (controllerTemperatureGateControllerUsesFixedGpio25(mcRole, i)) {
-      page += " — vaste lokale uitgang op GPIO25";
+    if (controllerTemperatureGateControllerIsPrimaryLocal(mcRole, i)) {
+      page += " — lokale uitgang";
     } else if (mcSlots[i].slotType == MC_SLOT_LOCAL_PWM) {
-      page += " — lokale uitgang op GPIO" + String(mcSlots[i].pwmPin);
+      page += " — lokale uitgang";
+      if(multiControllerOutputPin(i)>=0) page += " op GPIO" + String(multiControllerOutputPin(i));
     } else {
       page += " — netwerkcontroller";
     }
@@ -368,16 +369,23 @@ page += "<label>Dag van de week</label><select name='leg_dow'>";
   page += "<input type='number' min='0' max='59' name='leg_min' value='" + String(legStartMinute) + "'>";
   page += "</div>";
 
-  page += "<label>Duur (min) (tijd-modus / max runtime bij temp-modus)</label>";
-  page += "<input type='number' min='1' max='360' name='leg_dur' value='" + String(legDurationMin) + "'>";
-
   page += "<div class='sep'></div>";
-
-  page += "<div class='row'><div class='k'>Temperatuur-modus gebruiken</div><div class='v'>";
-  page += String("<span class='switch ") + (legUseTempSensor ? "on" : "") + "' onclick='sw(this,false)'>";
+  page += "<div class='row'><div class='k'>Temperatuurmodus gebruiken</div><div class='v'>";
+  page += String("<span class='switch ") + (legUseTempSensor ? "on" : "") + "' onclick='sw(this,false);updateLegionellaMode(this.firstElementChild.checked)'>";
   page += String("<input type='checkbox' name='leg_ts' value='1' ") + (legUseTempSensor ? "checked" : "") + "><span class='slider'></span></span>";
   page += "</div></div>";
 
+  page += String("<label id='leg-duration-label' for='leg-duration'>") +
+          (legUseTempSensor ? "Maximale cyclusduur (min)" : "Cyclusduur (min)") + "</label>";
+  page += "<input type='number' id='leg-duration' min='1' max='360' name='leg_dur' value='" + String(legDurationMin) + "'>";
+  page += String("<div id='leg-duration-help' class='help'") + (legUseTempSensor ? "" : " hidden") +
+          ">Inclusief opwarmen en holdtijd.</div>";
+  page += String("<div id='leg-temp-settings'") + (legUseTempSensor ? "" : " hidden") + ">";
+  page += "<script>function updateLegionellaMode(useTemperature){"
+          "document.getElementById('leg-duration-label').textContent=useTemperature?'Maximale cyclusduur (min)':'Cyclusduur (min)';"
+          "document.getElementById('leg-duration-help').hidden=!useTemperature;"
+          "document.getElementById('leg-temp-settings').hidden=!useTemperature;"
+          "}</script>";
   page += "<label>Legionella sensor</label>";
   page += "<select name='leg_taddr'>";
   page += "<option value=''>— (gebruik CONTROL / eerste)</option>";
@@ -394,7 +402,7 @@ page += "<label>Dag van de week</label><select name='leg_dow'>";
   page += "<label>Doeltemperatuur [°C]</label>";
   page += "<input type='number' step='0.1' min='40' max='75' name='leg_tc' value='" + String(legTargetTempC,1) + "'>";
 
-  page += "<label>Hold tijd op doeltemperatuur [min]</label>";
+  page += "<label>Holdtijd</label>";
   page += "<input type='number' min='0' max='120' name='leg_hold' value='" + String(legHoldMin) + "'>";
 
     // Sensor status: toon gekozen legionella-sensor (of fallback)
@@ -413,7 +421,7 @@ page += "<label>Dag van de week</label><select name='leg_dow'>";
   String sst = (ds18Available && tempSensorCount>0 && usePresent) ? "gevonden" : "niet gevonden";
   if (useName.length()) sst = useName + " — " + sst;
   if (tempIsValid(useTemp)) sst += " • " + String(useTemp,1) + " °C";
-  page += "<div class='help'>Sensor status: <b>" + sst + "</b></div>";
+  page += "<div class='help'>Sensor status: <b>" + sst + "</b></div></div>";
 
   // ---------------- Legionella status (Stap 1) ----------------
   // Definitie:
@@ -421,56 +429,38 @@ page += "<label>Dag van de week</label><select name='leg_dow'>";
   //  - OK: SUCCESS binnen 7 dagen (168 uur)
   //  - DUE: geen SUCCESS in laatste 7 dagen (of nog nooit)
   //  - RUNNING: run is actief
-  //  - NO_SENSOR: temperatuur-modus aan, maar sensor/waarde ontbreekt
-  String legStatus = "DISABLED";
-  String legInfo = "";
-  String lastSuccessStr = "—";
-  uint32_t hoursSince = 0;
-  uint32_t hoursUntilDue = 0;
+  //  - UNKNOWN: geen betrouwbare tijd voor de weekbeoordeling
+  const uint32_t windowSec = 7UL * 24UL * 3600UL;
+  const bool hasSuccess = legLastSuccessEpoch != 0;
+  const bool clockValid = timeIsValid();
+  const time_t now = clockValid ? time(nullptr) : 0;
+  const bool canCalculateAge = hasSuccess && clockValid &&
+                               now >= (time_t)legLastSuccessEpoch;
+  const uint32_t age = canCalculateAge ? (uint32_t)(now - (time_t)legLastSuccessEpoch) : 0;
 
+  String legStatus;
+  String legInfo;
   if (legRunning) {
     legStatus = "RUNNING";
-  } else if (!legUseTempSensor) {
-    legStatus = "DISABLED";
-    legInfo = "Temperatuur-modus staat uit: geen weekbeoordeling.";
+  } else if (!clockValid || (hasSuccess && !canCalculateAge)) {
+    legStatus = "UNKNOWN";
+    legInfo = "Geen geldige tijd (NTP): kan weekstatus niet betrouwbaar bepalen.";
   } else {
-    bool sensorOk = (ds18Available && tempSensorCount > 0 && usePresent && tempIsValid(useTemp));
-    if (!sensorOk) {
-      legStatus = "NO_SENSOR";
-      legInfo = "Temperatuur-modus staat aan, maar de gekozen sensor is niet beschikbaar of geeft geen geldige waarde.";
-    } else if (!timeIsValid()) {
-      legStatus = "UNKNOWN";
-      legInfo = "Geen geldige tijd (NTP): kan weekstatus niet betrouwbaar bepalen.";
-    } else {
-      time_t now = time(nullptr);
-      const uint32_t WINDOW_SEC = 7UL * 24UL * 3600UL; // 168 uur
-      if (legLastSuccessEpoch == 0) {
-        legStatus = "DUE";
-        legInfo = "Nog geen succesvolle cyclus geregistreerd (target + hold).";
-      } else {
-        uint32_t age = (uint32_t)now - legLastSuccessEpoch;
-        if (age < WINDOW_SEC) {
-          legStatus = "OK";
-        } else {
-          legStatus = "DUE";
-        }
-        lastSuccessStr = dmyDateLocal((time_t)legLastSuccessEpoch);
-        hoursSince = age / 3600UL;
-        hoursUntilDue = (age >= WINDOW_SEC) ? 0 : ((WINDOW_SEC - age) / 3600UL);
-      }
+    legStatus = hasSuccess && age < windowSec ? "OK" : "DUE";
+    if (!hasSuccess) {
+      legInfo = "Nog geen succesvolle cyclus geregistreerd (target + hold).";
     }
   }
 
   page += "<div class='sep'></div>";
   page += "<div class='help'><b>Legionella status</b></div>";
   page += "<div class='help'>Status: <b>" + legStatus + "</b></div>";
-  if (lastSuccessStr != "—") {
-    page += "<div class='help'>Laatste succes (target+hold): <b>" + lastSuccessStr + "</b></div>";
-    page += "<div class='help'>Uren sinds succes: <b>" + String(hoursSince) + "</b></div>";
-    page += "<div class='help'>Uren tot 'due' (7 dagen): <b>" + String(hoursUntilDue) + "</b></div>";
-  } else if (legUseTempSensor) {
-    page += "<div class='help'>Laatste succes (target+hold): <b>—</b></div>";
-  }
+  page += "<div class='help'>Laatste succes (target+hold): <b>" +
+          (hasSuccess ? dmyDateLocal((time_t)legLastSuccessEpoch) : String("—")) + "</b></div>";
+  page += "<div class='help'>Uren sinds succes: <b>" +
+          (canCalculateAge ? String(age / 3600UL) : String("—")) + "</b></div>";
+  page += "<div class='help'>Uren tot 'due' (7 dagen): <b>" +
+          (canCalculateAge ? String(age < windowSec ? (windowSec - age) / 3600UL : 0UL) : String("—")) + "</b></div>";
   if (legInfo.length()) page += "<div class='help' style='opacity:.85'>" + legInfo + "</div>";
 
 

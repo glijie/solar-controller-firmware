@@ -20,7 +20,7 @@ uint8_t multiControllerGetActiveLocalPwmCount() {
 }
 
 bool multiControllerIsLocalPwmSlotConfigured(uint8_t slotIndex) {
-  return mcSlotUsesLocalPwmRequested(slotIndex);
+  return slotIndex<MC_MAX_SLOTS && mcSlotUsesLocalPwmRequested(slotIndex) && mcSlots[slotIndex].pluginId!="none";
 }
 
 bool multiControllerIsLocalPwmSlotActive(uint8_t slotIndex) {

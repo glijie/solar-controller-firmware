@@ -11,6 +11,7 @@
 #include "ApiRoutes.h"
 #include "WebRoutes.h"
 #include "app_globals.h"
+#include "MultiController.h"
 
 // ----- Globals defined in the main .ino -----
 extern WebServer server;
@@ -213,6 +214,7 @@ static bool performFirmwareUpdateFromGitHub() {
   fwUpdateStatusMsg = "Update gestart (downloaden)...";
 
   // Begin update (unknown size werkt ook)
+  multiControllerStopPlugins("OTA-update.");
   if (!Update.begin((contentLength > 0) ? (size_t)contentLength : UPDATE_SIZE_UNKNOWN)) {
     fwLastError = "Update.begin failed";
     https.end();
@@ -300,31 +302,6 @@ static bool performFirmwareUpdateFromGitHub() {
 }
 
 // Call from loop() when fwUpdateTaskPending is set
-static void fwUpdateTaskFn(void* pv) {
-  (void)pv;
-  fwUpdateTaskRunning = true;
-
-  // Extra veiligheid: opnieuw checken vlak voor install.
-  bool ok = fetchLatestFirmwareInfo();
-  fwLastCheckIso = isoNowLocal();
-  fwLastCheckMs  = millis();
-
-  if (ok && fwUpdateAvailable) {
-    fwUpdateStatusMsg = "Downloaden en installeren…";
-    bool updOk = performFirmwareUpdateFromGitHub();
-    if (updOk) {
-      fwUpdateStatusMsg = "Herstart…";
-      delay(800);
-      ESP.restart();
-    }
-  }
-
-  fwUpdateTaskRunning = false;
-  fwUpdateTaskHandle = nullptr;
-  vTaskDelete(nullptr);
-}
-
-// Call from loop() when fwUpdateTaskPending is set
 
 // Start GitHub OTA task safely (keeps webserver responsive).
 // Returns true when a task is running (started or already running), false when start failed.
@@ -394,6 +371,7 @@ bool startFirmwareUpdateTaskNow() {
   }
 
   // Start flash update
+  multiControllerStopPlugins("OTA-update.");
   if (!Update.begin((size_t)len)) {
     fwLastError = String("Update.begin failed (err ") + String(Update.getError()) + ")";
     fwUpdateInProgress = false;
@@ -839,6 +817,7 @@ void handleUpdateUpload() {
   HTTPUpload& upload = server.upload();
 
   if (upload.status == UPLOAD_FILE_START) {
+    multiControllerStopPlugins("OTA-update.");
     Update.begin();
   } else if (upload.status == UPLOAD_FILE_WRITE) {
     Update.write(upload.buf, upload.currentSize);

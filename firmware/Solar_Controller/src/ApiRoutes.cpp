@@ -5,6 +5,7 @@
 #include <math.h>
 
 #include "app_globals.h"
+
 #include "ConfigStore.h"
 #include "mqtt.h"
 #include "RelayControl.h"
@@ -37,6 +38,7 @@ extern int     sunWinStartMin;
 extern int     sunWinEndMin;
 extern int     sunCheapNBlocks;
 extern int     sunDaylightMarginMin;
+extern int     sunDaylightExtendMin;
 extern float   sunLat;
 extern float   sunLon;
 extern bool    dashShowSunWindowLabel;
@@ -217,6 +219,7 @@ bool apiApplyConfigFromJson(const JsonDocument& in, bool& rebootRequired, bool& 
   if (in.containsKey("sun_w_e"))    { sunWinEndMin = in["sun_w_e"].as<int>(); changed = true; sunChanged = true; }
   if (in.containsKey("sun_c_n"))    { sunCheapNBlocks = in["sun_c_n"].as<int>(); changed = true; sunChanged = true; }
   if (in.containsKey("sun_marg"))   { sunDaylightMarginMin = in["sun_marg"].as<int>(); changed = true; sunChanged = true; }
+  if (in.containsKey("sun_ext"))    { sunDaylightExtendMin = in["sun_ext"].as<int>(); changed = true; sunChanged = true; }
   if (in.containsKey("sun_lat"))    { sunLat = in["sun_lat"].as<float>(); changed = true; sunChanged = true; }
   if (in.containsKey("sun_lon"))    { sunLon = in["sun_lon"].as<float>(); changed = true; sunChanged = true; }
   if (in.containsKey("dash_sun_lbl")) { dashShowSunWindowLabel = in["dash_sun_lbl"].as<bool>(); changed = true; sunChanged = true; }
@@ -487,6 +490,7 @@ void handleApiConfigGet() {
   doc["sun_w_e"] = sunWinEndMin;
   doc["sun_c_n"] = sunCheapNBlocks;
   doc["sun_marg"] = sunDaylightMarginMin;
+  doc["sun_ext"] = sunDaylightExtendMin;
   doc["sun_lat"] = sunLat;
   doc["sun_lon"] = sunLon;
   doc["dash_sun_lbl"] = dashShowSunWindowLabel;
@@ -682,6 +686,7 @@ void handleApiRebootPost() {
   }
   apiSendJson(200, "{\"ok\":true}");
   delay(200);
+  multiControllerStopPlugins("Herstart.");
   ESP.restart();
 }
 

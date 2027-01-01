@@ -9,6 +9,7 @@
 #include <esp_system.h>
 
 #include "app_globals.h"
+
 #include "ConfigStore.h"
 #include "HomeAssistantDiscovery.h"
 #include "MeterManager.h"
@@ -41,8 +42,6 @@ extern float gasBtwPct;
 extern int gasDayCount;
 
 extern unsigned long lastPollMs;
-extern const int PWM_FREQ_HZ;
-extern const int PWM_RES_BITS;
 
 bool gasFetch15Days();
 void mqttPublishCoreLiveStates(bool forceNow);
@@ -108,7 +107,48 @@ static bool readTimeMinutesArg(const char* key, int& targetMin) {
 }
 // ----------------------------------------------------------------------------
 
+// Houd de publicaties buiten de aanroepstack van de HTTP-handler.
+static bool pendingSettingsPublish = false;
+static bool pendingSensorDiscovery = false;
+void serviceSettingsPublish() {
+  if (pendingSensorDiscovery) {
+    pendingSensorDiscovery = false;
+    if (mqttEnabled && mqttClient.connected() && haDiscoveryEnabled) mqttPublishHADiscovery(true);
+  }
+  if (!pendingSettingsPublish) return;
+  pendingSettingsPublish = false;
+  // Publish all retained state topics touched by Settings so Home Assistant mirrors the UI immediately.
+  if (mqttEnabled && mqttClient.connected()) {
+    mqttPublishRelayState(true);
+    mqttPublishMultiControllerStates(true);
+    mqttPublishLegionellaPlanStates(true);
+    mqttPublishLegionellaState(true);
+    mqttPublishTuningStates(true);
+    mqttPublishLimitsStates(true);
+    mqttPublishNormalConfigStates(true);
+    mqttPublishSunStrategyStates(true);
+    mqttPublishElecPriceStates(true);
+    mqttPublishNordpoolStates(true);
+    mqttPublishHeatCheapConfigStates(true);
+    mqttPublishCoreLiveStates(true);
+    mqttPublishStatusJson(true);
+  }
+
+}
+
+static bool settingsRequestComplete() {
+  if (!server.hasArg("_ajax") || server.arg("_end") == "1") return true;
+  server.send(400, "text/plain; charset=utf-8", "Onvolledig formulier. Niet opgeslagen.");
+  return false;
+}
+
+static void finishSettingsSave() {
+  if (server.hasArg("_ajax")) server.send(200, "text/plain", "OK");
+  else redirectTo("/settings");
+}
+
 void handleSettingsSaveReboot() {
+  if (!settingsRequestComplete()) return;
   const bool wasMqttEnabled = mqttEnabled;
   const bool wasHaDiscoveryEnabled = haDiscoveryEnabled;
 
@@ -240,6 +280,7 @@ if (server.hasArg("sun_w_e")) {
 // Slim overdag (goedkoopste opeenvolgende blokken)
 if (server.hasArg("sun_c_n"))  sunCheapNBlocks        = server.arg("sun_c_n").toInt();
 if (server.hasArg("sun_marg")) sunDaylightMarginMin   = server.arg("sun_marg").toInt();
+if (server.hasArg("sun_ext")) sunDaylightExtendMin = server.arg("sun_ext").toInt();
 
 // Locatie (stand-alone sunrise/sunset)
 if (server.hasArg("sun_lat"))  sunLat = server.arg("sun_lat").toFloat();
@@ -272,34 +313,6 @@ dashShowSunWindowLabel = readBoolSec("dash_sun_lbl", dashShowSunWindowLabel, "en
   if (server.hasArg("sys_int")) sysPublishIntervalSec = server.arg("sys_int").toInt();
   if (server.hasArg("st_int")) statusPublishIntervalSec = server.arg("st_int").toInt();
 
-  const bool oldMcEnabled = mcEnabled;
-  const uint8_t oldMcRole = mcRole;
-  const uint8_t oldMcLastActiveRole = mcLastActiveRole;
-  const uint8_t oldMcMode = mcMode;
-  const uint8_t oldMcControllerCount = mcControllerCount;
-  const uint8_t oldMcLocalControllerId = mcLocalControllerId;
-  const String oldMcGroupName = mcGroupName;
-  const bool oldMcSlaveAllowLocalLegionellaOverride = mcSlaveAllowLocalLegionellaOverride;
-  MultiControllerSlotConfig oldMcSlots[MC_MAX_SLOTS];
-  for (uint8_t i = 0; i < MC_MAX_SLOTS; i++) oldMcSlots[i] = mcSlots[i];
-
-  multiControllerApplySettings(server);
-
-  String mcConfigReason;
-  if (!multiControllerValidateCurrentConfig(mcConfigReason)) {
-    mcEnabled = oldMcEnabled;
-    mcRole = oldMcRole;
-    mcLastActiveRole = oldMcLastActiveRole;
-    mcMode = oldMcMode;
-    mcControllerCount = oldMcControllerCount;
-    mcLocalControllerId = oldMcLocalControllerId;
-    mcGroupName = oldMcGroupName;
-    mcSlaveAllowLocalLegionellaOverride = oldMcSlaveAllowLocalLegionellaOverride;
-    for (uint8_t i = 0; i < MC_MAX_SLOTS; i++) mcSlots[i] = oldMcSlots[i];
-    server.send(400, "text/plain; charset=utf-8", mcConfigReason);
-    return;
-  }
-
   const bool shouldCleanupHaDiscovery =
       wasMqttEnabled &&
       mqttClient.connected() &&
@@ -322,14 +335,17 @@ dashShowSunWindowLabel = readBoolSec("dash_sun_lbl", dashShowSunWindowLabel, "en
   lastPollMs = 0;
 
   server.sendHeader("Cache-Control", "no-store, max-age=0");
-  server.send(200, "text/html; charset=utf-8",
+  if (server.hasArg("_ajax")) finishSettingsSave();
+  else server.send(200, "text/html; charset=utf-8",
               htmlAutoReturnAfterReboot("Opgeslagen", "Reboot… (je gaat zo terug naar het dashboard)", "/"));
 
   delay(1200);
+  multiControllerStopPlugins("Herstart.");
   ESP.restart();
 }
 
 void handleSettingsSave() {
+  if (!settingsRequestComplete()) return;
 
 // Robust boolean parsing:
 // - checkbox sends value like "on"
@@ -399,6 +415,7 @@ const int     oldSunWinStartMin      = sunWinStartMin;
 const int     oldSunWinEndMin        = sunWinEndMin;
 const int     oldSunCheapNBlocks     = sunCheapNBlocks;
 const int     oldSunDaylightMarginMin= sunDaylightMarginMin;
+const int     oldSunDaylightExtendMin= sunDaylightExtendMin;
 const float   oldSunLat              = sunLat;
 const float   oldSunLon              = sunLon;
 const bool    oldDashShowSunWindowLabel = dashShowSunWindowLabel;
@@ -576,6 +593,7 @@ if (server.hasArg("sun_w_e")) {
 // Slim: goedkoopste opeenvolgende blokken overdag
 if (server.hasArg("sun_c_n"))  sunCheapNBlocks      = server.arg("sun_c_n").toInt();
 if (server.hasArg("sun_marg")) sunDaylightMarginMin = server.arg("sun_marg").toInt();
+if (server.hasArg("sun_ext")) sunDaylightExtendMin = server.arg("sun_ext").toInt();
 
 // Locatie (voor stand-alone sunrise/sunset berekening)
 if (server.hasArg("sun_lat"))  sunLat = server.arg("sun_lat").toFloat();
@@ -584,42 +602,52 @@ if (server.hasArg("sun_lon"))  sunLon = server.arg("sun_lon").toFloat();
 // Dashboard label toggle
 dashShowSunWindowLabel = readBoolSec("dash_sun_lbl", dashShowSunWindowLabel, "energy");
 
-  const bool oldMcEnabled = mcEnabled;
-  const uint8_t oldMcRole = mcRole;
-  const uint8_t oldMcLastActiveRole = mcLastActiveRole;
-  const uint8_t oldMcMode = mcMode;
-  const uint8_t oldMcControllerCount = mcControllerCount;
-  const uint8_t oldMcLocalControllerId = mcLocalControllerId;
-  const String oldMcGroupName = mcGroupName;
-  const bool oldMcSlaveAllowLocalLegionellaOverride = mcSlaveAllowLocalLegionellaOverride;
-  MultiControllerSlotConfig oldMcSlots[MC_MAX_SLOTS];
-  for (uint8_t i = 0; i < MC_MAX_SLOTS; i++) oldMcSlots[i] = mcSlots[i];
+  if (_sec == "multi") {
+    const bool oldMcEnabled = mcEnabled;
+    const uint8_t oldMcRole = mcRole;
+    const uint8_t oldMcLastActiveRole = mcLastActiveRole;
+    const uint8_t oldMcMode = mcMode;
+    const uint8_t oldMcControllerCount = mcControllerCount;
+    const uint8_t oldMcLocalControllerId = mcLocalControllerId;
+    const String oldMcGroupName = mcGroupName;
+    const bool oldMcSlaveAllowLocalLegionellaOverride = mcSlaveAllowLocalLegionellaOverride;
+    MultiControllerSlotConfig oldMcSlots[MC_MAX_SLOTS];
+    for (uint8_t i = 0; i < MC_MAX_SLOTS; i++) oldMcSlots[i] = mcSlots[i];
 
-  multiControllerApplySettings(server);
+    multiControllerApplySettings(server);
 
-  String mcConfigReason;
-  if (!multiControllerValidateCurrentConfig(mcConfigReason)) {
-    mcEnabled = oldMcEnabled;
-    mcRole = oldMcRole;
-    mcLastActiveRole = oldMcLastActiveRole;
-    mcMode = oldMcMode;
-    mcControllerCount = oldMcControllerCount;
-    mcLocalControllerId = oldMcLocalControllerId;
-    mcGroupName = oldMcGroupName;
-    mcSlaveAllowLocalLegionellaOverride = oldMcSlaveAllowLocalLegionellaOverride;
-    for (uint8_t i = 0; i < MC_MAX_SLOTS; i++) mcSlots[i] = oldMcSlots[i];
-    server.send(400, "text/plain; charset=utf-8", mcConfigReason);
-    return;
+    String mcConfigReason;
+    if (!multiControllerValidateCurrentConfig(mcConfigReason) ||
+        !multiControllerStoreProfiles(oldMcSlots, mcConfigReason)) {
+      mcEnabled = oldMcEnabled;
+      mcRole = oldMcRole;
+      mcLastActiveRole = oldMcLastActiveRole;
+      mcMode = oldMcMode;
+      mcControllerCount = oldMcControllerCount;
+      mcLocalControllerId = oldMcLocalControllerId;
+      mcGroupName = oldMcGroupName;
+      mcSlaveAllowLocalLegionellaOverride = oldMcSlaveAllowLocalLegionellaOverride;
+      for (uint8_t i = 0; i < MC_MAX_SLOTS; i++) mcSlots[i] = oldMcSlots[i];
+      server.send(400, "text/plain; charset=utf-8", mcConfigReason);
+      return;
+    }
+
+    clampAll();
+    if (multiControllerHardwareChanged(oldMcSlots)) {
+      multiControllerResetHardwareTargets();
+      multiControllerInitLocalPwmRuntime();
+    } else {
+      multiControllerReconfigureLocalPwmRuntime();
+    }
+  } else {
+    clampAll();
   }
-
-  clampAll();
-  multiControllerReconfigureLocalPwmRuntime(PWM_FREQ_HZ, PWM_RES_BITS, (uint32_t)lround((lastDutyPercent / 100.0f) * 255.0f));
 
   const bool relayConfigChanged =
       (relayIsEnabled() != oldRelayEnabled) ||
       (relayGetType() != oldRelayType) ||
       (relayGetBootOn() != oldRelayBootOn);
-  if (relayConfigChanged || !relayIsEnabled()) {
+  if (relayConfigChanged || (_sec == "relay" && !relayIsEnabled())) {
     relayApplyRuntimeState();
   }
 
@@ -658,6 +686,7 @@ const bool sunStrategyChanged =
     (sunWinEndMin != oldSunWinEndMin) ||
     (sunCheapNBlocks != oldSunCheapNBlocks) ||
     (sunDaylightMarginMin != oldSunDaylightMarginMin) ||
+    (sunDaylightExtendMin != oldSunDaylightExtendMin) ||
     (sunLat != oldSunLat) ||
     (sunLon != oldSunLon) ||
     (dashShowSunWindowLabel != oldDashShowSunWindowLabel);
@@ -717,24 +746,8 @@ if (gasChanged || heatChanged) {
 
   saveConfig();
 
-  // Publish all retained state topics touched by Settings so Home Assistant mirrors the UI immediately.
-  if (mqttEnabled && mqttClient.connected()) {
-    mqttPublishRelayState(true);
-    mqttPublishMultiControllerStates(true);
-    mqttPublishLegionellaPlanStates(true);
-    mqttPublishLegionellaState(true);
-    mqttPublishTuningStates(true);
-    mqttPublishLimitsStates(true);
-    mqttPublishNormalConfigStates(true);
-    mqttPublishSunStrategyStates(true);
-    mqttPublishElecPriceStates(true);
-    mqttPublishNordpoolStates(true);
-    mqttPublishHeatCheapConfigStates(true);
-    mqttPublishCoreLiveStates(true);
-    mqttPublishStatusJson(true);
-  }
-
-  redirectTo("/settings");
+  pendingSettingsPublish = mqttEnabled && mqttClient.connected();
+  finishSettingsSave();
 }
 
 void handleSettingsHaMqttCleanup() {
@@ -760,6 +773,7 @@ void handleSettingsHaMqttCleanup() {
 
 
 void handleSettingsSaveSensors() {
+  if (!settingsRequestComplete()) return;
   // Toggle: publish names to Home Assistant (Discovery)
   tempPublishNamesToHA = server.hasArg("ts_pub") ? (server.arg("ts_pub").toInt() == 1) : false;
 // Alleen verwerken als we sensoren hebben (anders alleen toggle opslaan)
@@ -810,23 +824,23 @@ void handleSettingsSaveSensors() {
   scanTempSensors();
 
   // HA Discovery opnieuw publiceren zodat (nieuwe) namen direct overkomen
-  if (mqttEnabled && mqttClient.connected() && haDiscoveryEnabled) {
-    mqttPublishHADiscovery(true);
-  }
-
-  redirectTo("/settings");
+  pendingSensorDiscovery = mqttEnabled && mqttClient.connected() && haDiscoveryEnabled;
+  finishSettingsSave();
 }
 
 void handleSettingsPage() {
   String page = htmlHeader("Instellingen");
+  // Deze onderdelen staan buiten het hoofdformulier. Geef ze dezelfde breedte
+  // als de instellingenpanelen binnen het formulier.
+  page += F("<style>.modern-2027 .modern-subpage > details.acc,.modern-2027 .modern-subpage > a[href='/update']{width:100%;max-width:none;box-sizing:border-box}</style>");
 
   // (UI) Top tabs verwijderd – bottom nav is genoeg
 
 
-page += "<details class='acc'><summary><div class='sum'><b>Netwerk & Meter</b><span class='tag'>reboot</span></div></summary><div class='accbd'>";
   page += "<form id='mainSettingsForm' method='POST' action='/settings/save' novalidate>";
   page += "<input type='hidden' name='_section' value='' data-role='section'>";
 
+page += "<details class='acc'><summary><div class='sum'><b>Netwerk & Meter</b><span class='tag'>reboot</span></div></summary><div class='accbd'>";
   page += "<label>Apparaatnaam (mDNS)</label>";
 page += "<input name='device_name' value='" + deviceName + "' placeholder='Bijv. boiler, zolder, garage'>";
 page += "<div class='help'>Optioneel. Als ingevuld is dit apparaat bereikbaar via: <b>http://&lt;apparaatnaam&gt;.local</b>. Laat leeg voor een automatisch gegenereerde .local naam. Homey discovery blijft in beide gevallen actief.</div>";
@@ -848,12 +862,12 @@ page += "<label>WiFi SSID</label>";
   page += String("<option value='youless'") + ((meterType=="youless") ? " selected" : "") + ">Youless LS120</option>";
   page += String("<option value='homewizard'") + ((meterType=="homewizard") ? " selected" : "") + ">HomeWizard P1</option>";
   page += String("<option value='smartgateways'") + ((meterType=="smartgateways") ? " selected" : "") + ">Smart Gateways P1</option>";
-  page += String("<option value='homey_energy_dongle'") + ((meterType=="homey_energy_dongle") ? " selected" : "") + ">Homey Energy Dongle</option>";
+  page += String("<option value='homey_energy_dongle'") + ((meterType=="homey_energy_dongle") ? " selected" : "") + ">Homey Energy Dongle (bèta)</option>";
   page += "</select>";
 
   page += "<label>Meter IP-adres</label><input name='meter_ip' value='" + meterIp + "'>";
 
-  page += "<div class=\'row\' style=\'margin-top:14px\'><button class=\'btn\' type=\'submit\' name=\'_section\' value=\'mqtt\' data-section=\'mqtt\' formaction=\'/settings/save_reboot\'>Opslaan & reboot</button></div>";
+  page += "<div class=\'row\' style=\'margin-top:14px\'><button class=\'btn\' type=\'submit\' name=\'_section\' value=\'network\' data-section=\'network\' formaction=\'/settings/save_reboot\'>Opslaan & reboot</button></div>";
 page += "</div></details>";
 
   page += multiControllerBuildSettingsSection();
@@ -907,7 +921,7 @@ page += "</div></details>";
   page += "<input type='number' step='0.5' min='0.1' max='50' name='n_msp' value='" + String(maxStepPctPerUpdatePerUpdate,1) + "'>";
   page += "<div class='help'>Begrenst “hoe hard” hij per seconde mag ingrijpen.</div>";
 
-  page += "<div class=\'row\' style=\'margin-top:14px\'><button class=\'btn\' type=\'submit\' formaction=\'/settings/save\'>Opslaan</button></div>";
+  page += "<div class=\'row\' style=\'margin-top:14px\'><button class=\'btn\' type=\'submit\' name=\'_section\' value=\'normal\' data-section=\'normal\' formaction=\'/settings/save\'>Opslaan</button></div>";
 page += "</div></details>";
 
   // ---- Nordpool (publieke spotprijzen, geen keys) ----
@@ -926,6 +940,7 @@ page += "</div></details>";
   page += String("<option value='0'") + ((sunSchedMode==0) ? " selected" : "") + ">Altijd actief (huidig)</option>";
   page += String("<option value='1'") + ((sunSchedMode==1) ? " selected" : "") + ">Handmatig tijdvenster</option>";
   page += String("<option value='2'") + ((sunSchedMode==2) ? " selected" : "") + ">Slim: goedkoopste opeenvolgende blokken overdag</option>";
+  page += String("<option value='4'") + ((sunSchedMode==4) ? " selected" : "") + ">Zonsopgang tot zonsondergang</option>";
   page += String("<option value='3'") + ((sunSchedMode==3) ? " selected" : "") + ">Uit (zonneregeling uit)</option>";
   page += "</select>";
 
@@ -943,6 +958,10 @@ page += "</div></details>";
   page += "<div><label class='mini'>Start</label><input type='time' name='sun_w_s' value='" + fmtHm(sunWinStartMin) + "'></div>";
   page += "<div><label class='mini'>Einde</label><input type='time' name='sun_w_e' value='" + fmtHm(sunWinEndMin) + "'></div>";
   page += "</div>";
+
+  page += "<label>Daglichtmodus: extra tijd voor zonsopgang en na zonsondergang</label>";
+  page += "<input name='sun_ext' type='number' min='0' max='60' value='" + String(sunDaylightExtendMin) + "'>";
+  page += "<div class='help'>0 tot 60 minuten aan beide kanten. Alleen voor de keuze Zonsopgang tot zonsondergang.</div>";
 
   // Slim: goedkoopste blokken binnen daylight
   page += "<label>Slim: goedkoopste opeenvolgende blokken overdag</label>";
@@ -1319,6 +1338,58 @@ page += "</div></details>";
   page += "<a href='/update' style='text-decoration:none'><button class='btn dark' type='button'>OTA update</button></a>";
 
 
+  page += R"SAVE(<script>
+(()=>{
+let saving=false;
+window.addEventListener('submit',async e=>{
+  const form=e.target, btn=e.submitter;
+  if(form.id!=='mainSettingsForm' && form.getAttribute('action')!=='/settings/save_sensors')return;
+  const path=btn?.getAttribute('formaction')||form.getAttribute('action');
+  if(path==='/settings/ha_mqtt_cleanup')return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if(saving||!btn)return;
+  const reboot=path==='/settings/save_reboot', sensors=path==='/settings/save_sensors';
+  const scope=sensors?form:btn.closest('details.acc');
+  const section=sensors?'sensors':btn.dataset.section;
+  const note=btn.parentNode.querySelector('[data-result]')||document.createElement('div');
+  note.dataset.result='1';
+  note.className='help';
+  note.setAttribute('role','status');
+  btn.parentNode.appendChild(note);
+  if(!scope||!section){note.textContent='Onderdeel onbekend. Herlaad de instellingen.';return;}
+  const body=new URLSearchParams({_ajax:'1',_section:section});
+  for(const field of scope.querySelectorAll('input,select,textarea')){
+    const name=field.dataset.origName||field.name;
+    if(!name||name==='_section'||field.disabled||field.dataset.for)continue;
+    if(field.type==='radio'&&!field.checked)continue;
+    if(field.type==='checkbox'){
+      if(name==='mc_en'&&!field.checked)continue;
+      body.set(name,field.checked?'1':'0');
+    }else body.set(name,field.value);
+  }
+  body.set('_end','1');
+  const label=btn.textContent;
+  saving=true;btn.disabled=true;btn.textContent='Opslaan…';
+  note.textContent='';note.style.color='#ffba87';
+  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),20000);
+  try{
+    const reply=await fetch(path,{method:'POST',body,signal:ctl.signal,redirect:'error',cache:'no-store'});
+    const msg=await reply.text();
+    if(!reply.ok){note.textContent=msg||'Opslaan geweigerd.';return;}
+    if(msg!=='OK')throw Error();
+    note.style.color='#62e5cb';
+    note.textContent=reboot?'Opgeslagen. ESP herstart…':'Opgeslagen.';
+    if(reboot)setTimeout(()=>location.assign('/'),8000);
+    if(section==='multi')location.reload();
+  }catch(err){
+    note.textContent='Geen bevestiging van de ESP. Controleer de instelling na herladen.';
+  }finally{
+    clearTimeout(timer);saving=false;btn.disabled=false;btn.textContent=label;
+  }
+},true);
+})();
+</script>)SAVE";
   page += htmlSettingsScript();
 
   page += htmlFooter("set");

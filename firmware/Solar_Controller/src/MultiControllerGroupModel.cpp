@@ -3,6 +3,7 @@
 #include "MultiControllerTcpLink.h"
 #include "ControllerTemperatureGate.h"
 #include "app_globals.h"
+#include "plugin_api/PluginManager.h"
 
 #include <WiFi.h>
 
@@ -96,7 +97,7 @@ void mcRebuildGroupModel() {
 
   for (uint8_t i = 0; i < MC_MAX_SLOTS; i++) {
     if (i >= mcControllerCount) break;
-    if (!mcSlotUsesLocalPwmRequested(i)) continue;
+    if (!mcSlotUsesLocalPwmRequested(i) || !SCPlugin::manager().state(i).bound) continue;
 
     MultiControllerGroupParticipantRuntime gp{};
     const bool tempReleased = controllerTemperatureGateIsReleased(i);

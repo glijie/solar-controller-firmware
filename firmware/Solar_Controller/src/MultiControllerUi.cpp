@@ -1,4 +1,6 @@
 #include "MultiControllerInternal.h"
+#include "plugin_api/PluginManager.h"
+#include "plugin_api/PluginChoice.h"
 
 
 static String mcHtmlEscape(const String& in) {
@@ -10,6 +12,7 @@ static String mcHtmlEscape(const String& in) {
     else if (c == '<') out += F("&lt;");
     else if (c == '>') out += F("&gt;");
     else if (c == '\"') out += F("&quot;");
+    else if (c == 39) out += F("&#39;");
     else out += c;
   }
   return out;
@@ -27,6 +30,78 @@ static void mcAppendYesNoSelect(String& page, const String& name, bool value, co
   page += "</select>";
 }
 
+static void mcHardwareSelect(String& page, uint8_t i) {
+  const String id="mc_s"+String(i+1)+"_hw";
+  const String selected=mcSlots[i].pluginId;
+  page += "<div id='"+id+"_box'><label for='"+id+"'>Vermogensregelaar "+String(i+1)+"</label>";
+  page += "<select id='"+id+"' name='"+id+"' style='max-width:100%'>";
+  page += "<option value='none'"+String(selected=="none"?" selected":"")+">Geen vermogensregelaar</option>";
+  bool found=selected=="none";
+  if(SCPlugin::registryValid()) for(uint8_t n=0;n<SCPlugin::registryCount();++n) {
+    const auto* d=SCPlugin::registryAt(n);
+    if(!SCPlugin::compatible(d,SCPlugin::currentTarget()))continue;
+    bool chosen=selected==d->id;
+    found|=chosen;
+    page += "<option value='"+mcHtmlEscape(String(d->id))+"'"+String(chosen?" selected":"")+">"+mcHtmlEscape(String(d->name))+"</option>";
+  }
+  if(!found)page += "<option selected value='"+mcHtmlEscape(selected)+"'>"+mcHtmlEscape(selected)+" (ontbreekt of geblokkeerd)</option>";
+  page += "</select>";
+  // Render both existing choice editors and multi-field editors through one path.
+  if(SCPlugin::registryValid()) for(uint8_t n=0;n<SCPlugin::registryCount();++n) {
+    const auto* d=SCPlugin::registryAt(n);
+    const auto e=SCPlugin::editorView(d);
+    if(!e.count() || !SCPlugin::compatible(d,SCPlugin::currentTarget()))continue;
+    const bool shown=selected==d->id;
+    const String prefix="mc_s"+String(i+1)+(e.choice?"_choice_":"_field_")+String(d->id);
+    SCPlugin::Config proposal{};
+    const bool valid=e.proposal(i,mcSlots[i].pluginConfig,shown,mcSlots[i].legacyProfile,mcSlots[i].legacyPin,proposal);
+    page += "<div data-plugin-choice='"+mcHtmlEscape(String(d->id))+"'"+String(shown?"":" style='display:none'")+">";
+    if(!valid&&!e.choice)page += "<div class='help'>Configuratie niet leesbaar; selecteer na controle opnieuw.</div>";
+    for(uint8_t k=0;k<e.count();++k) {
+      const auto f=e.field(i,k);
+      const String key=e.choice?prefix:prefix+"_"+String(f.key);
+      int32_t value=0;const bool readable=valid && e.read(i,proposal,k,value);
+      page += "<label for='"+key+"'>"+mcHtmlEscape(String(f.label))+"</label>";
+      if(e.choice||f.choiceCount) {
+        page += "<select id='"+key+"' name='"+key+"'"+String(shown?"":" disabled")+">";
+        if(!readable)page += "<option value='' selected>Kies en controleer opnieuw</option>";
+        for(uint8_t j=0;j<f.choiceCount;++j)
+          page += "<option value='"+String(f.choices[j].value)+"'"+String(readable&&value==f.choices[j].value?" selected":"")+">"+mcHtmlEscape(String(f.choices[j].label))+"</option>";
+        page += "</select>";
+      } else {
+        page += "<input type='number' id='"+key+"' name='"+key+"' min='"+String(f.minimum)+"' max='"+String(f.maximum)+"' step='"+String(f.step)+"' value='"+(readable?String(value):String(""))+"'"+String(shown?"":" disabled")+">";
+      }
+      if(f.help && *f.help)page += "<div class='help'>"+mcHtmlEscape(String(f.help))+"</div>";
+    }
+    page += "</div>";
+  }
+  if(selected!="none" && mcSlots[i].pluginConfig.version==0 && mcSlots[i].legacyProfile!=255)
+    page += "<div class='help'>Historische selectie bewaard. Automatische omzetting is niet mogelijk; controleer de plugin en configuratie.</div>";
+  page += "<div class='help'>"+mcHtmlEscape(multiControllerGetLocalPwmSlotBlockReason(i))+"</div>";
+  const auto* selectedDriver=SCPlugin::findPlugin(selected.c_str());
+  if(SCPlugin::registryValid() && SCPlugin::compatible(selectedDriver,SCPlugin::currentTarget())) {
+    const auto* hooks=SCPlugin::findPluginHooks(selectedDriver);
+    if(hooks && hooks->diagnostics) {
+      const char* details=hooks->diagnostics(i);
+      if(details && *details)page += "<div class='help'>"+mcHtmlEscape(String(details))+"</div>";
+    }
+  }
+  page += "</div>";
+}
+static void mcPluginsOverview(String& page) {
+  page += "<details class='acc'><summary><div class='sum'><b>Plugins</b><span class='tag'>"+String(SCPlugin::registryCount())+"</span></div></summary><div class='accbd'>";
+  if(!SCPlugin::registryValid())page += "<div class='help'>Register geblokkeerd: "+mcHtmlEscape(String(SCPlugin::registryReason()))+"</div>";
+  if(!SCPlugin::registryCount())page += "<div class='help'>Geen vermogensregelaars geïnstalleerd.</div>";
+  for(uint8_t n=0;n<SCPlugin::registryCount();++n) {
+    const auto* d=SCPlugin::registryAt(n);
+    page += "<div class='help'><b>"+mcHtmlEscape(String(d->name))+"</b> — "+mcHtmlEscape(String(d->id))+" / "+mcHtmlEscape(String(d->pluginVersion))+" / API "+String(d->apiVersion)+" — "+String(SCPlugin::compatible(d,SCPlugin::currentTarget())?"compatibel":"niet compatibel")+"</div>";
+  }
+  for(uint8_t i=0;i<MC_MAX_SLOTS;++i) {
+    if(mcSlots[i].pluginId=="none")continue;
+    page += "<div class='help'>Controller "+String(i+1)+": "+mcHtmlEscape(mcSlots[i].pluginId)+" — "+mcHtmlEscape(multiControllerGetLocalPwmSlotBlockReason(i))+"</div>";
+  }
+  page += "<div class='help'>Voeg een vrijgegeven plugin-ZIP toe onder src/plugins en compileer opnieuw. Gebruik uitsluitend een geïsoleerde testopstelling.</div></div></details>";
+}
 String multiControllerBuildSettingsSection() {
   String page;
   const uint8_t uiRole = mcEnabled ? mcRole : ((mcLastActiveRole == MC_ROLE_SLAVE) ? MC_ROLE_SLAVE : MC_ROLE_MASTER);
@@ -35,7 +110,7 @@ String multiControllerBuildSettingsSection() {
   else if (mcEnabled && mcRole == MC_ROLE_SLAVE) mcRoleTag = "slave";
 
   page += "<details class='acc'><summary><div class='sum'><b>Multi Controller</b><span class='tag'>" + mcRoleTag + "</span></div></summary><div class='accbd'>";
-  page += "<div class='help'>Lokaal: max. 3 controllers totaal. PWM1 = <b>GPIO25</b>; extra PWM = <b>GPIO26/27/32</b>.</div>";
+  page += "<div class='help'>Maximaal 3 controllers totaal. Kies de hardware op de ESP32 waarop de uitgang zit.</div>";
   page += "<div class='help'>Globale Solar Controller-instellingen blijven gelden als er geen per-controller instelling is.</div>";
   page += "<div class='help'>Safety fallback: <b>" + String(multiControllerIsFallbackActive() ? "actief" : "uit") + "</b> — reden: <b>" + mcHtmlEscape(multiControllerGetFallbackReason()) + "</b></div>";
   page += "<div class='help'>Config validatie: <b>" + String(multiControllerIsConfigValid() ? "OK" : "niet OK") + "</b> — Runtime validatie: <b>" + String(multiControllerIsRuntimeValid() ? "OK" : "niet OK") + "</b></div>";
@@ -48,6 +123,7 @@ String multiControllerBuildSettingsSection() {
   page += "</div></div>";
   page += "<div class='help'>Toggle uit = <b>standalone lokaal</b>. Toggle aan = Multi Controller actief op de laatst gekozen rol <b>" + String((uiRole == MC_ROLE_SLAVE) ? "slave" : "master") + "</b>.</div>";
 
+  mcHardwareSelect(page, 0);
   page += "<div id='mc_enabled_panel'";
   if (!mcEnabled) page += " style='display:none'";
   page += ">";
@@ -63,9 +139,9 @@ String multiControllerBuildSettingsSection() {
     String modeLabel = "lokaal";
     if (mcMode == MC_MODE_NETWORK) modeLabel = "netwerk";
     else if (mcMode == MC_MODE_HYBRID) modeLabel = "mix lokaal + netwerk";
-    page += "<div class='help'>Master: controller 1 blijft lokaal op GPIO25. Voor controller 2..3 kies je nu per slot <b>Lokaal</b> of <b>Netwerk</b>. De oude architectuurkeuze is hier niet meer nodig; actuele mix: <b>" + modeLabel + "</b>.</div>";
+    page += "<div class='help'>Master: controller 1 blijft lokaal. Voor controller 2..3 kies je nu per slot <b>Lokaal</b> of <b>Netwerk</b>. De oude architectuurkeuze is hier niet meer nodig; actuele mix: <b>" + modeLabel + "</b>.</div>";
   } else {
-    page += "<div class='help'>Slave: controller 1 blijft lokaal op GPIO25; controller 2 is de vaste master-koppeling; controller 3 wordt niet gebruikt. Deze ESP regelt in slave-modus niet zelf, maar voert alleen opdrachten van de master uit.</div>";
+    page += "<div class='help'>Slave: controller 1 blijft lokaal; controller 2 is de vaste master-koppeling; controller 3 wordt niet gebruikt. Deze ESP regelt in slave-modus niet zelf, maar voert alleen opdrachten van de master uit.</div>";
     page += "<input type='hidden' name='mc_mode' value='2'>";
   }
 
@@ -117,7 +193,7 @@ String multiControllerBuildSettingsSection() {
     page += slotConfigured ? " <span class='tag'>ingesteld</span>" : " <span class='tag'>reserve</span>";
 
     if (i == 0) {
-      page += "<div class='help'>Controller 1 = vaste lokale uitgang op <b>GPIO25</b>.</div>";
+      page += "<div class='help'>Controller 1 = lokale uitgang; de plugin bepaalt de GPIO.</div>";
     }
 
     if (i > 0) {
@@ -127,7 +203,7 @@ String multiControllerBuildSettingsSection() {
         page += "<input type='hidden' name='" + prefix + "type' value='2'>";
       } else {
         page += "<select id='" + prefix + "type' name='" + prefix + "type' data-mc-slot='" + String(i + 1) + "'>";
-        page += "<option value='1'" + mcSelInt(s.slotType, MC_SLOT_LOCAL_PWM) + ">Lokale PWM-uitgang</option>";
+        page += "<option value='1'" + mcSelInt(s.slotType, MC_SLOT_LOCAL_PWM) + ">Lokale uitgang</option>";
         page += "<option value='2'" + mcSelInt(s.slotType, MC_SLOT_NETWORK_PEER) + ">Netwerk-controller (slave ESP)</option>";
         page += "</select>";
       }
@@ -161,25 +237,12 @@ String multiControllerBuildSettingsSection() {
     }
     page += "</div>";
 
-    page += "<label>Lokale PWM-pin</label>";
-    if (i == 0) {
-      page += "<select name='" + prefix + "pin'>";
-      page += "<option value='25' selected>GPIO25 (vast)</option>";
-      page += "</select>";
-    } else {
-      bool pinActive = (s.slotType != MC_SLOT_NETWORK_PEER);
-      page += "<select id='" + prefix + "pin' name='" + prefix + "pin'";
-      if (!pinActive) page += " disabled style='display:none'";
-      page += ">";
-      page += "<option value='26'" + mcSelInt(s.pwmPin, 26) + ">GPIO26</option>";
-      page += "<option value='27'" + mcSelInt(s.pwmPin, 27) + ">GPIO27</option>";
-      page += "<option value='32'" + mcSelInt(s.pwmPin, 32) + ">GPIO32</option>";
-      page += "</select>";
-      page += "<input id='" + prefix + "pin_na' value='' placeholder='Niet van toepassing voor netwerk-slot' disabled style='" + String(pinActive ? "display:none" : "opacity:.6;cursor:not-allowed;") + "'>";
-    }
-
+    if (i && uiRole == MC_ROLE_MASTER) mcHardwareSelect(page, i);
     if (multiControllerIsLocalPwmSlotActive(i)) {
-      page += "<div class='help'>Runtime: kanaal <b>" + String(multiControllerGetLocalPwmSlotChannel(i)) + "</b> · <b>GPIO" + String(multiControllerGetLocalPwmSlotPin(i)) + "</b> · <b>" + String(multiControllerIsLocalPwmSlotAttached(i) ? "gereed" : "niet gekoppeld") + "</b> · <b>" + String(multiControllerGetLocalPwmSlotPercent(i), 1) + "%</b></div>";
+      page += "<div class='help'>Runtime: ";
+      if(multiControllerGetLocalPwmSlotChannel(i)!=255)page += "kanaal "+String(multiControllerGetLocalPwmSlotChannel(i))+" · ";
+      if(multiControllerGetLocalPwmSlotPin(i)>=0)page += "GPIO"+String(multiControllerGetLocalPwmSlotPin(i))+" · ";
+      page += String(multiControllerIsLocalPwmSlotAttached(i)?"gereed":"niet gekoppeld")+" · "+String(multiControllerGetLocalPwmSlotPercent(i),1)+"%</div>";
     } else if (slotConfigured && i > 0 && s.slotType == MC_SLOT_LOCAL_PWM) {
       if (multiControllerIsFallbackActive()) page += "<div class='help'>Niet actief door fallback.</div>";
       else page += "<div class='help'>Nog niet actief in runtime.</div>";
@@ -219,5 +282,30 @@ String multiControllerBuildSettingsSection() {
   page += "<button class='btn' type='submit' name='_section' value='multi' data-section='multi' formaction='/settings/save'>Opslaan</button>";
   page += "</div>";
   page += "</div></details>";
+  page += R"HW(<script>
+(function(){
+  const byId=id=>document.getElementById(id);
+  function refresh(){
+    const count=Number(document.querySelector('[name=mc_cnt]').value);
+    const master=byId('mc_en').checked && byId('mc_role').value==='1';
+    for(let i=1;i<=3;i++){
+      const key='mc_s'+i+'_', hw=byId(key+'hw');
+      const local=i===1 || (master && i<=count && byId(key+'type')?.value==='1');
+      if(!hw) continue;
+      byId(key+'hw_box').style.display=local?'':'none';
+      hw.disabled=!local;
+      byId(key+'hw_box').querySelectorAll('[data-plugin-choice]').forEach(row=>{
+        const show=local && row.dataset.pluginChoice===hw.value;
+        row.style.display=show?'':'none';
+        row.querySelectorAll('select,input').forEach(el=>el.disabled=!show);
+      });
+    }
+  }
+  document.addEventListener('change',refresh);
+  document.addEventListener('input',refresh);
+  refresh();
+})();
+</script>)HW";
+  mcPluginsOverview(page);
   return page;
 }

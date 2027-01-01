@@ -1,18 +1,16 @@
 /*
   Solar Controller
-*/
+*/ 
 
 
 #include <WiFi.h>
 #include <esp_wifi.h>  // step34: force visible AP + channel 1 (setup mode)
-#include <driver/gpio.h>
 #include <ESPmDNS.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <WebServer.h>
 #include <Preferences.h>
-#include <Update.h>
 #define MQTT_MAX_PACKET_SIZE 4096  // nodig voor HA discovery + JSON status (PubSubClient)
 
 // PubSubClient buffer: publish FAIL (len>~250) betekent: buffer te klein.
@@ -35,14 +33,19 @@
 #include "src/ControllerTemperatureGate.h"
 #include "src/RelayControl.h"
 #include "src/ConfigStore.h"
+#include "src/CompactNvs.h"
 #include "src/ApiRoutes.h"
 #include "src/PwmOutput.h"
+#include "src/plugin_api/PluginRegistry.h"
+#include "src/plugin_api/PluginManager.h"
+#include "src/plugin_api/PluginRoutes.h"
 #include "src/PhaseGuard.h"
 #include "src/PhaseBudget.h"
 #include "src/ScenarioLogic.h"
 #include "src/WebRoutes.h"
 #include "src/WebUtils.h"
 #include "src/HealthMonitor.h"
+#include "src/SettingsRoutes.h"
 #include "src/FirmwareUpdateManager.h"
 #include "src/NetworkManager.h"
 #include "src/MeterManager.h"
@@ -66,7 +69,7 @@
 // ================= VERSION =================
 // Let op: dit nummer wordt ook getoond in de UI en in GitHub OTA check.
 // Issue #13 fail-safe: AUTO_ELEC alleen bij een geldige actuele prijsvergelijking.
-const char* FW_VERSION = "v2026.11.22.04";
+const char* FW_VERSION = "v2027.01.01.04";
 
 float elecCtKwhNow();
 float gasEurM3Now(bool total);
@@ -85,10 +88,6 @@ const char* DEVICE_NAME = "Solar Controller";
 const char* DEVICE_ID   = "solar_controller";
 
 // ================= PWM / HARDWARE =================
-const int PWM_PIN      = 25;     // GPIO25 -> Kemo CTRL+
-const int PWM_CHANNEL  = 0;
-extern const int PWM_FREQ_HZ  = 1000;   // Kemo: 100..10.000 Hz (veilig)
-extern const int PWM_RES_BITS = 8;      // 0..255 duty
 
 // DS18B20 data pin (optioneel)
 int DS18B20_PIN = 22;
@@ -144,7 +143,7 @@ const float DEFAULT_MAX_OUTPUT_PERCENT    = 100.0f;
 // ===== NORMAL regel-algoritme =====
 // 0 = DIRECT (oude lineaire mapping)
 // 1 = STEP   (nieuwe closed-loop stapregelaar)
-const uint8_t DEFAULT_NORMAL_ALG          = 1;      // <-- default = STEP (jouw wens)
+const uint8_t DEFAULT_NORMAL_ALG          = 1;      // <-- default = STEP
 
 // ===== NORMAL tuning defaults (voor STEP) =====
 // stepFactor bepaalt agressiviteit. Ruwweg:
@@ -405,6 +404,7 @@ int     sunWinStartMin       = DEFAULT_SUN_WIN_START_MIN;         // minuten van
 int     sunWinEndMin         = DEFAULT_SUN_WIN_END_MIN;           // minuten vanaf 00:00
 int     sunCheapNBlocks      = DEFAULT_SUN_CHEAP_N_BLOCKS;        // opeenvolgende blokken
 int     sunDaylightMarginMin = DEFAULT_SUN_DAYLIGHT_MARGIN_MIN;   // marge na zonsopgang/voor zonsondergang
+int     sunDaylightExtendMin = 0;                                 // extra tijd voor/na daglicht in modus 4
 float   sunLat               = DEFAULT_SUN_LAT;                   // stand-alone locatie
 float   sunLon               = DEFAULT_SUN_LON;
 
@@ -518,7 +518,7 @@ extern const unsigned long PHASES_STALE_MS = 15000; // na 15s zonder geldige upd
 // =====================================================================================
 static const bool  DEFAULT_PHASE_GUARD_ENABLED = false;
 static const uint8_t DEFAULT_PHASE_GUARD_PHASE = 1;     // 1=L1,2=L2,3=L3
-static const float DEFAULT_PHASE_GUARD_MAX_A   = 23.0f;  // Patrick: default 23A
+static const float DEFAULT_PHASE_GUARD_MAX_A   = 23.0f;  // default 23A
 
 bool   phaseGuardEnabled = DEFAULT_PHASE_GUARD_ENABLED;
 uint8_t phaseGuardPhase  = DEFAULT_PHASE_GUARD_PHASE;
@@ -639,7 +639,7 @@ uint8_t appMultiControllerCurrentAppScenario() { return multiControllerCurrentAp
 // =====================================================================================
 // (step92) Hard cap op PWM tijdens prioriteitsmodi op basis van fase-max-A (indien fasebewaking is ingeschakeld)
 //
-// Probleem (Patrick):
+// Probleem:
 //   - In prioriteitsmodi (Force/Leg/Boost) ging PWM eerst (soft-start) oplopen en werd pas daarna teruggeregeld
 //     wanneer de gekozen fase boven de ingestelde max-A uitkwam.
 //
@@ -697,20 +697,8 @@ void handleSettingsPage();
 void handleSettingsSaveSensors();
 
 void setup() {
-  // PWM HARD-SAFE start (v2026.02.09.07)
-  // Zorg dat de PWM pin nooit 'floating' hoog kan zijn tijdens de eerste millis.
-  // Dit voorkomt een 100% spike op Kemo M240 bij reboot/OTA voordat PWM init klaar is.
-  pinMode(PWM_PIN, OUTPUT);
-  digitalWrite(PWM_PIN, LOW);
-#ifdef SOC_GPIO_SUPPORT_RTC_INDEPENDENT
-  // niets
-#endif
-  // Interne pulldown als extra veiligheid (werkt op meeste ESP32 varianten)
-  gpio_pulldown_en((gpio_num_t)PWM_PIN);
-
-  // Multi Controller stap 3: zet ook de extra toegestane PWM-pinnen meteen hard-safe laag.
-  multiControllerPrepareSafePins();
-
+  // No hardcoded driver GPIOs. Registry construction only adds descriptors.
+  SCPlugin::finalizeRegistry();
   // Relais: lees de minimale config vroeg in en zet GPIO18 meteen in een veilige/gevraagde opstartstand.
   relayEarlyBootInit();
 
@@ -719,7 +707,6 @@ void setup() {
   pwmSeenValidMeterSample = false;
 
   Serial.begin(115200);
-  delay(800);
   Serial.println();
   Serial.println(F("=== Solar Controller boot ==="));
   Serial.print(F("FW: ")); Serial.println(FW_VERSION);
@@ -732,7 +719,8 @@ void setup() {
   relayApplyRuntimeState();
 
   pwmInit();
-  pwmWriteDuty(0);
+  writePrimaryOutputPercent(0);
+  delay(800); // after validated driver-safe initialization, not before
 
   // MQTT buffer vergroten (nodig voor HA Discovery + JSON status/system)
   #if USE_PUBSUBCLIENT_SETBUFFERSIZE
@@ -796,12 +784,14 @@ void setup() {
   
   server.on("/api/mc/targets", HTTP_POST, handleApiMultiControllerTargetsPost);
   registerFirmwareUpdateRoutes(server);
+  registerPluginRoutes();
   server.begin();
 
   // MQTT init
   if (!configMode && mqttEnabled && mqttHost.length() > 0) {
     mqttEnsureConnected();
   }
+  printCompactNvsStats();
 }
 
 void loop() {
@@ -822,6 +812,7 @@ void loop() {
   server.handleClient();
   multiControllerLoop();
   server.handleClient();
+  serviceSettingsPublish();
 
   if (configMode) return;
 
@@ -958,7 +949,22 @@ if (heatExecElecActiveNow()) {
 } else {
 
       long netPowerW = 0;
-      bool ok = readMeterPower(netPowerW);
+      long controlNetPowerW = 0;
+      bool newControlSample = true;
+      bool ok;
+      if (!multiControllerIsSlaveRole() && SCPlugin::manager().hasNormalMeterFilter()) {
+        String identity;
+        bool hasIdentity=false;
+        ok=readMeterPowerSample(netPowerW,identity,hasIdentity);
+        if(ok) {
+          const auto result=SCPlugin::manager().normalMeterSample({netPowerW,identity.c_str(),hasIdentity},controlNetPowerW);
+          newControlSample=result==SCPlugin::SampleResult::New;
+          ok=newControlSample||result==SCPlugin::SampleResult::Duplicate;
+        }
+      } else {
+        ok=readMeterPower(netPowerW);
+        controlNetPowerW=netPowerW;
+      }
       lastMeterOk   = ok;
 
       if (!ok) {
@@ -970,7 +976,7 @@ if (heatExecElecActiveNow()) {
         lastNetPowerW = netPowerW;
         pwmSeenValidMeterSample = true; // data-ready gate for PWM boot lockout
         multiControllerSetAppScenario(MC_SCENARIO_SURPLUS);
-        applyNormalMode(netPowerW);
+        if(newControlSample) applyNormalMode(controlNetPowerW);
       }
       }
     }

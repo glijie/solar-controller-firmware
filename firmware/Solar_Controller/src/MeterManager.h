@@ -13,5 +13,6 @@ inline bool isSupportedP1MeterType(const String& type) {
 String meterLabel();
 void updateHomeyMeterConnection();
 bool readMeterPower(long &powerW);
+bool readMeterPowerSample(long &powerW, String &sampleIdentity, bool &hasSampleIdentity);
 bool readMeterPhases(float &i1, float &i2, float &i3, unsigned long& measuredAtMs);
 void appRefreshSmartGatewaysPhasesForGuard();

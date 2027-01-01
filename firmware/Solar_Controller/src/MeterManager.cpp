@@ -9,6 +9,7 @@
 #include "app_globals.h"
 #include "HomeyP1Meter.h"
 #include "PhaseBudget.h"
+#include "plugin_api/PluginManager.h"
 
 static unsigned long sgReadCacheMs = 0;
 static String sgReadCachePayload;
@@ -317,4 +318,20 @@ bool readMeterPower(long &powerW) {
   if (meterType == "homewizard") return readHomeWizardPower(powerW);
   if (meterType == "smartgateways") return readSmartGatewaysPower(powerW);
   return readYoulessPower(powerW);
+}
+
+// Generic on-demand transport; plugin supplies the endpoint and parser, not a second poll loop.
+static bool readMeterText(const char* path,String& text) {
+  text="";
+  if(meterIp.length()==0||WiFi.status()!=WL_CONNECTED)return false;
+  HTTPClient http;http.setTimeout(500);
+  http.begin(String("http://")+meterIp+path);
+  if(http.GET()!=HTTP_CODE_OK){http.end();return false;}
+  text=http.getString();http.end();return text.length()>0;
+}
+bool readMeterPowerSample(long &powerW, String &sampleIdentity, bool &hasSampleIdentity) {
+  sampleIdentity="";hasSampleIdentity=false;
+  const auto reader=SCPlugin::manager().normalMeterReader();
+  if(reader&&reader(meterType.c_str(),readMeterText,powerW,sampleIdentity)){hasSampleIdentity=true;return true;}
+  sampleIdentity="";return readMeterPower(powerW);
 }

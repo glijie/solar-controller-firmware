@@ -498,7 +498,7 @@ static bool heatCheapGetPointOffsetFromNowAcrossTomorrow(int offset, String& dat
   return isfinite(elecCt);
 }
 
-static bool heatCheapEconomicDecisionForPoint(const String& date, int idx, int intervalMin, float elecCt,
+bool heatCheapEconomicDecisionForPoint(const String& date, int idx, int intervalMin, float elecCt,
                                                bool& elecCheaper, float* elecHeatCostOut = nullptr) {
   elecCheaper = false;
   if (date.length() < 10 || idx < 0 || intervalMin <= 0 || !isfinite(elecCt)) return false;

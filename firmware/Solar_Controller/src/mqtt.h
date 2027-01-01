@@ -37,6 +37,7 @@ namespace MQTT {
   bool handleSunManualEnd(const String& t, const String& p, const String& base);
   bool handleSunCheapestBlocks(const String& t, const String& p, const String& base);
   bool handleSunDaylightMarginMin(const String& t, const String& p, const String& base);
+  bool handleSunDaylightExtendMin(const String& t, const String& p, const String& base);
   bool handleSunLat(const String& t, const String& p, const String& base);
   bool handleSunLon(const String& t, const String& p, const String& base);
   bool handleSunDashboardLabel(const String& t, const String& p, const String& base);

@@ -9,7 +9,7 @@
 // Temperatuurvrijgave per controller.
 //
 // Uitgangspunten:
-// - controller 1 blijft de vaste lokale uitgang op GPIO25
+// - controller 1 blijft de lokale uitgang; plugin bepaalt GPIO
 // - simpele vrijgave/blokkering op basis van temperatuur + hysterese
 // - lokaal beoordeeld waar de sensor zit
 // - master/slave/standalone kunnen dezelfde config- en runtimebasis delen
@@ -50,7 +50,7 @@ void controllerTemperatureGateApplyControlSettings(WebServer& server);
 void controllerTemperatureGateRefresh();
 String controllerTemperatureGateFeatureName();
 String controllerTemperatureGateBuildSummary(uint8_t slotIndex);
-bool controllerTemperatureGateControllerUsesFixedGpio25(uint8_t role, uint8_t controllerIndex);
+bool controllerTemperatureGateControllerIsPrimaryLocal(uint8_t role, uint8_t controllerIndex);
 bool controllerTemperatureGateUsesLocalSensorConfig(uint8_t role, uint8_t controllerIndex);
 inline bool controllerTemperatureGateAppliesToScenario(uint8_t scenario) {
   return scenario == MC_SCENARIO_SURPLUS;

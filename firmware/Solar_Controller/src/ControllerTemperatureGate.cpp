@@ -4,6 +4,7 @@
 #include <stdio.h>
 
 #include "app_globals.h"
+#include "CompactNvs.h"
 #include "sensors.h"
 
 ControllerTemperatureGateConfig ctgConfigs[MC_MAX_SLOTS];
@@ -59,10 +60,6 @@ static int ctgFindSensorByAddr(const String& addr) {
   return -1;
 }
 
-static String ctgDefaultSlotName(uint8_t slotIndex) {
-  return String("Controller ") + String(slotIndex + 1);
-}
-
 static uint8_t ctgVisibleControllerCount() {
   if (mcEnabled && mcRole == MC_ROLE_MASTER) {
     if (mcControllerCount < 1) return 1;
@@ -113,10 +110,10 @@ void controllerTemperatureGateLoadConfig(Preferences& prefs) {
     cfg.sensorAddr = prefs.getString(key, cfg.sensorAddr);
 
     snprintf(key, sizeof(key), "ctg%u_stop", (unsigned)(i + 1));
-    cfg.stopTempC = prefs.getFloat(key, cfg.stopTempC);
+    cfg.stopTempC = compactGetFloat(prefs, key, cfg.stopTempC);
 
     snprintf(key, sizeof(key), "ctg%u_start", (unsigned)(i + 1));
-    cfg.startTempC = prefs.getFloat(key, cfg.startTempC);
+    cfg.startTempC = compactGetFloat(prefs, key, cfg.startTempC);
 
     controllerTemperatureGateClamp(cfg);
     ctgResetRuntimeSlot(i);
@@ -135,10 +132,10 @@ void controllerTemperatureGateSaveConfig(Preferences& prefs) {
     prefs.putString(key, cfg.sensorAddr);
 
     snprintf(key, sizeof(key), "ctg%u_stop", (unsigned)(i + 1));
-    prefs.putFloat(key, cfg.stopTempC);
+    compactPutFloat(prefs, key, cfg.stopTempC);
 
     snprintf(key, sizeof(key), "ctg%u_start", (unsigned)(i + 1));
-    prefs.putFloat(key, cfg.startTempC);
+    compactPutFloat(prefs, key, cfg.startTempC);
   }
 }
 
@@ -258,7 +255,7 @@ String controllerTemperatureGateBuildSummary(uint8_t slotIndex) {
   return out;
 }
 
-bool controllerTemperatureGateControllerUsesFixedGpio25(uint8_t role, uint8_t controllerIndex) {
+bool controllerTemperatureGateControllerIsPrimaryLocal(uint8_t role, uint8_t controllerIndex) {
   if (controllerIndex != 0) return false;
   return (role == MC_ROLE_STANDALONE || role == MC_ROLE_MASTER || role == MC_ROLE_SLAVE);
 }

@@ -44,6 +44,7 @@ static void mcRunFailSafeIfDue(uint32_t now, bool forceNow = false) {
 }
 
 void multiControllerLoop() {
+  multiControllerServicePlugins();
   if (!mcEnabled) {
     mcNextNetworkServiceDueMs = 0;
     mcNextFailSafeDueMs = 0;

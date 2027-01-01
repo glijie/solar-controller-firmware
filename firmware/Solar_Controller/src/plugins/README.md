@@ -1,0 +1,1 @@
+Elke fysieke plugin krijgt één map src/plugins/<plugin_id>. De kale Core bevat geen fysieke plugin. Voor stap 3: pak de afzonderlijke Kemo ZIP hier uit tot kemo_m240/KemoM240.cpp. Daarna opnieuw compileren.

@@ -1,3 +1,67 @@
+# Solar Controller v2027.01.01.04
+
+## Prijzen en energieplanning
+
+- Nieuw visueel planningsoverzicht voor vandaag en morgen, direct onder de elektriciteitsprijzen.
+- In één oogopslag zien wanneer zonregeling, ELEC-advies, goedkoopste ELEC-blokken, prijsboost en het legionellaprogramma gepland zijn.
+- Tik op een planningsbalk om de tijden te bekijken. Toekomstige planningen zijn herkenbaar als prognose.
+- Bij een vaste gasprijs wordt de gasprijsgrafiek ook direct na het opstarten gevuld.
+- De geplande tijdvakken geven inzicht in de regeling; ze betekenen niet dat de boiler op die momenten altijd verwarmt.
+
+### Voorbeelden van de prijsplanning
+
+Onderstaande afbeelding laat vier verschillende instellingen zien: Altijd actief, Handmatig tijdvenster, Slim (goedkoopste blokken) en Zonregeling uit.
+
+![Vier voorbeelden van de Solar Controller-prijsplanning](Prijzen_alle_standen.webp)
+
+*Voorbeeldprijzen en tijden. De afbeelding toont een eerdere voorbeeldweergave; in de huidige versie staat de daglichtinformatie op het dashboard in plaats van als afzonderlijke balk in de prijsplanning.*
+
+## Zonregeling
+
+- Nieuwe keuze **Zonsopgang tot zonsondergang** voor de normale overschotregeling.
+- Het daglichtvenster kan aan beide zijden met maximaal 60 minuten worden verlengd.
+- Bij de slimme zonregeling wordt het aantal gekozen prijsblokken begrensd tot het beschikbare daglichtvenster.
+- De daglichtverlenging is ook instelbaar via Home Assistant. De benodigde gegevens zijn beschikbaar voor de Homey-koppeling.
+
+## Legionellaprogramma
+
+- Geplande start- en maximale eindtijd zichtbaar in het planningsoverzicht, ook als het tijdvak over middernacht loopt.
+- Duidelijkere en verbeterde weergave van de temperatuur- en tijdsinstellingen.
+
+## Modulair pluginsysteem
+
+- De Solar Controller is niet langer afhankelijk van één type vermogensregelaar.
+- Vermogensregelaars kunnen afzonderlijk worden toegevoegd, verwijderd en, indien compatibel, gecombineerd binnen één systeem.
+- Nieuw pluginoverzicht met geïnstalleerde regelaars, versienummers, status en meldingen.
+- Bij een nieuwe installatie met slechts één geschikte plugin wordt deze automatisch geselecteerd.
+- De instellingen passen zich aan de gekozen vermogensregelaar aan.
+- De Solar Controller kan ook zonder vermogensregelaar worden geïnstalleerd; lokale verwarming blijft dan uitgeschakeld.
+- Met de [Plugin SDK](https://github.com/glijie/Solar-Controller-Plugin-SDK) kunnen andere ontwikkelaars zelf plugins ontwikkelen zonder de basissoftware te wijzigen.
+
+### Beschikbare vermogensregelaars
+
+- **Kemo M240** – bewezen in de praktijk.
+- **RobotDyn 16/24/40 A** – in ontwikkeling; werking nog niet in de praktijk bewezen.
+- **GP8630N (4–20 mA)** – praktijkvalidatie volgt nog.
+
+RobotDyn en GP8630N zijn nog niet vrijgegeven voor gebruik aan netspanning op basis van alleen de softwaretests.
+
+## Algemene verbeteringen
+
+- Instellingen worden per onderdeel opgeslagen.
+- Efficiënter gebruik van geheugen en interne opslag.
+- Uitgebreidere controle op conflicterende aansluitingen, ontbrekende regelaars en ongeldige instellingen.
+- Bestaande, geldige configuraties worden waar mogelijk automatisch overgenomen.
+- De vertrouwde regelfuncties, het dashboard en de bestaande koppelingen blijven behouden.
+
+## Belangrijk bij installatie en updates
+
+Plugins worden voorlopig handmatig toegevoegd of verwijderd en daarna wordt de firmware opnieuw gecompileerd. De bestaande firmware-updatefunctie blijft beschikbaar, maar houdt nog niet automatisch rekening met verschillende plugincombinaties. Gebruik daarom alleen een firmwareversie met de gewenste plugins.
+
+Bewaar vóór de overstap een back-up van de instellingen. Oudere firmware kan de nieuwe opslagindeling niet volledig uitlezen.
+
+---
+
 # Solar Controller v2026.11.22.04
 
 Modern is de vaste weergave op alle pagina’s. Het paneel Weergave is verwijderd.

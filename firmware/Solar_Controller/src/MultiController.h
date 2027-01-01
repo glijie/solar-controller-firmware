@@ -4,8 +4,10 @@
 #include <Preferences.h>
 #include <ArduinoJson.h>
 #include <WebServer.h>
+#include "plugin_api/PluginApi.h"
 
 static constexpr uint8_t MC_MAX_SLOTS = 3;
+static_assert(MC_MAX_SLOTS == SCPlugin::SLOT_COUNT, "Slotcontract");
 static constexpr uint8_t MC_ROLE_STANDALONE = 0;
 static constexpr uint8_t MC_ROLE_MASTER = 1;
 static constexpr uint8_t MC_ROLE_SLAVE = 2;
@@ -25,11 +27,17 @@ static constexpr uint8_t MC_SCENARIO_NEGATIVE = 3;
 static constexpr uint8_t MC_SCENARIO_MANUAL_FORCE = 4;
 static constexpr uint8_t MC_SCENARIO_PRIORITY_HEAT = 5;
 
+// Hardwareprofiel per fysieke uitgang. De netwerkrol verandert dit profiel nooit.
+
+
 struct MultiControllerSlotConfig {
+  String pluginId;
+  SCPlugin::Config pluginConfig;
+  uint8_t legacyProfile;
+  int16_t legacyPin;
   uint8_t slotType;
   String  name;
   String  peerIp;
-  int     pwmPin;
   uint8_t assignedPhase;
   uint8_t rampUpOrder;
   uint8_t rampDownOrder;
@@ -51,6 +59,10 @@ extern uint8_t mcLocalControllerId;
 extern String mcGroupName;
 extern bool mcSlaveAllowLocalLegionellaOverride;
 extern MultiControllerSlotConfig mcSlots[MC_MAX_SLOTS];
+int multiControllerOutputPin(uint8_t slot);
+bool multiControllerHardwareChanged(const MultiControllerSlotConfig* previous);
+bool multiControllerStoreProfiles(const MultiControllerSlotConfig* previous, String& reason);
+void multiControllerResetHardwareTargets();
 
 void multiControllerSetDefaults();
 void multiControllerClamp();
@@ -60,11 +72,13 @@ void multiControllerApplySettings(WebServer& server);
 bool multiControllerValidateCurrentConfig(String& reason);
 String multiControllerBuildSettingsSection();
 
-void multiControllerPrepareSafePins();
+bool multiControllerEnsurePluginStorage();
+bool multiControllerCanSaveGeneralConfig();
+void multiControllerStopPlugins(const char* reason);
 void multiControllerLoop();
-bool multiControllerInitLocalPwmRuntime(uint32_t pwmFreqHz, uint8_t pwmResolutionBits);
-void multiControllerApplyLocalPwmState(uint32_t primaryDuty);
-void multiControllerReconfigureLocalPwmRuntime(uint32_t pwmFreqHz, uint8_t pwmResolutionBits, uint32_t primaryDuty);
+void multiControllerServicePlugins();
+bool multiControllerInitLocalPwmRuntime();
+void multiControllerReconfigureLocalPwmRuntime();
 uint8_t multiControllerGetRequestedLocalPwmCount();
 uint8_t multiControllerGetEffectiveLocalPwmCount();
 uint8_t multiControllerGetActiveLocalPwmCount();

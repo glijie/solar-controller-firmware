@@ -137,6 +137,7 @@ extern int     sunWinStartMin;
 extern int     sunWinEndMin;
 extern int     sunCheapNBlocks;
 extern int     sunDaylightMarginMin;
+extern int     sunDaylightExtendMin;
 extern float   sunLat;
 extern float   sunLon;
 extern String  sunWinDate;
@@ -180,7 +181,7 @@ void setBoilerDutyPercentForScenario(float pct, uint8_t forcedScenario);
 void setBoilerGroupDutyPercent(float pct);
 float multiControllerGroupTargetMaxForScenario(uint8_t scenario);
 bool pwmInit();
-void pwmWriteDuty(uint32_t duty);
+void writePrimaryOutputPercent(float percent);
 
 // ---------- Legionella globals (defined in .ino) ----------
 // FIXED: Renamed legStartMinuteute -> legStartMinute
