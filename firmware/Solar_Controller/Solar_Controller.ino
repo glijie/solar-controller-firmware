@@ -69,7 +69,7 @@
 // ================= VERSION =================
 // Let op: dit nummer wordt ook getoond in de UI en in GitHub OTA check.
 // Issue #13 fail-safe: AUTO_ELEC alleen bij een geldige actuele prijsvergelijking.
-const char* FW_VERSION = "v2027.01.01.04";
+const char* FW_VERSION = "v2027.01.01.05";
 
 float elecCtKwhNow();
 float gasEurM3Now(bool total);

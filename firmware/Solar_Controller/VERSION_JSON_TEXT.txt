@@ -1,1 +1,1 @@
-{"version":"v2027.01.01.04","notes":"Compacte NVS-opslag en migratie; bestaande plugins ongewijzigd. Geen GitHub-publicatie."}
+{"version":"v2027.01.01.05","bin":"SolarController.bin","notes":"Correctie voor online firmware-updates via GitHub (HTTPS). Overige functies ongewijzigd."}

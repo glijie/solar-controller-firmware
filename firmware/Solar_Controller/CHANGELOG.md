@@ -1,3 +1,18 @@
+## Testvariant .05 — compacte OTA-certificaten
+
+- Het interne firmwareversienummer blijft v2027.01.01.05. Deze afzonderlijke test-ZIP vervangt de volledige CA-bundel uitsluitend bij de bestaande GitHub BIN-download door een beperkte PEM-verzameling met negen vertrouwde roots. TLS- en hostnaamvalidatie blijven ingeschakeld.
+- Geen wijziging in instellingen, prijsregeling, plugins, URL's, updatecontrole, handmatige OTA, auto-update of andere functionaliteit.
+- Het definitieve flashvoordeel en functioneren moeten door compilatie en een praktijktest worden bevestigd. Zie [testinstructies en certificaten](docs/OTA_Compact_TLS.md).
+- Gebruik dezelfde Kemo-plugin en boardinstellingen als bij de gewone .05. Publiceer deze testvariant niet voordat de test is geslaagd.
+
+## v2027.01.01.05 — 2027-01-01: OTA HTTPS-correctie
+- De online BIN-download gebruikt de ingebouwde vertrouwde CA-bundel van Arduino-ESP32 4.0.0, vóór `begin(url)`. De retourwaarde van `begin()` wordt gecontroleerd.
+- Aanleiding: `BIN HTTP -1` bij de bestaande OTA-download; de versiecontrole en handmatige BIN-upload werkten wel. Deze correctie behoudt HTTPS-certificaatvalidatie.
+- GitHub-URL's, versiecontrole, handmatige OTA, auto-update, pluginstop, regelcode, instellingen en NVS zijn verder onveranderd.
+- Bijpassende plugins ongewijzigd: Kemo 1.0.3, RobotDyn 1.0.3 en GP8630N 1.0.2. Core ZIP bevat zoals voorheen geen fysieke plugin; gebruik voor het publieke BIN dezelfde plugincombinatie als .04.
+- Compileren met Arduino-ESP32 4.0.0, dezelfde board/partitie-instellingen; controleer de extra flashruimte voor de CA-bundel en dat NTP OK is. Bronvergelijking uitgevoerd; nog geen ESP32-compilatie of OTA-praktijktest.
+- Gebruikers bij wie de online update faalt, installeren eenmalig de passende .05 BIN via het handmatige OTA-uploadscherm. Publiceer .05 pas als Latest na een geslaagde praktijktest.
+
 ## v2027.01.01.04 — 2027-01-01: NVS-opslag
 - Schema 1 (516 bytes) voor pluginselectie blijft leesbaar. Schema 2 bewaart uitsluitend de werkelijk gebruikte ID- en configuratiebytes, legacygegevens en een checksum. Schrijven onder dezelfde NVS-blobkey met terugleescontrole; onbekende/beschadigde formaten worden niet overschreven.
 - 35 bestaande float-instellingen worden verliesvrij gemigreerd naar afzonderlijke U32-sleutels met prefix `f_`. De oude blob wordt pas na succesvolle terugleescontrole verwijderd. Bij mislukte migratie blijft de leesfallback naar de oude waarde bestaan. Geen wijziging in waarden, defaults of regelberekeningen.

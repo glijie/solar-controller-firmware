@@ -1,4 +1,5 @@
 #include "FirmwareUpdateManager.h"
+#include "GitHubOtaRootCertificates.h"
 
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
@@ -345,7 +346,16 @@ bool startFirmwareUpdateTaskNow() {
 
   fwOtaHttp.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   fwOtaHttp.setUserAgent("SolarController");
-  fwOtaHttp.begin(url);
+  // Arduino-ESP32 4.0: validate TLS using a compact PEM set, not the full CA bundle.
+  if (!fwOtaHttp.begin(url, GITHUB_OTA_ROOT_CA_PEM)) {
+    fwLastError = "BIN HTTPS begin() failed";
+    fwUpdateInProgress = false;
+    fwUpdateDone = true;
+    fwUpdateSuccess = false;
+    fwUpdateStatusMsg = "Update mislukt";
+    fwOtaHttp.end();
+    return false;
+  }
 
   fwOtaHttpCode = fwOtaHttp.GET();
   if (fwOtaHttpCode != HTTP_CODE_OK) {
